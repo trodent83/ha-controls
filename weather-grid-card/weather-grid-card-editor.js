@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading
@@ -160,11 +160,11 @@ class WeatherGridCardEditor extends HAControlBase {
       </div>
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           Clean
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           Reset
         </ha-button>

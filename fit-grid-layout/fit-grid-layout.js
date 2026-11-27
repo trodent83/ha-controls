@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.18';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.20';
 
 /**
  * FitGridLayout
@@ -22,6 +22,10 @@ class FitGridLayout extends HAControlBase {
 
   get translationVersion() {
     return VERSION;
+  }
+
+  shouldUpdate() {
+    return true;
   }
 
   static get properties() {

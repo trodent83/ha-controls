@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.50';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.51';
 
 /**
  * RoomStatusCardEditor
@@ -393,7 +393,7 @@ class RoomStatusCardEditor extends HAControlBase {
           ${badges.map((badge, idx) => {
           const entityId = badge.entity;
           const stateObj = entityId && this.hass ? this.hass.states[entityId] : null;
-          const friendlyName = stateObj?.attributes?.friendly_name || entityId;
+          const friendlyName = this._getEntityName(stateObj, entityId);
 
           const badgeSchema = [
             { name: "entity", selector: { entity: {} } },
@@ -468,18 +468,18 @@ class RoomStatusCardEditor extends HAControlBase {
             `;
         })}
           
-          <ha-button raised @click=${this._addBadge} style="margin-top: 8px;">
+          <ha-button appearance="filled" @click=${this._addBadge} style="margin-top: 8px;">
             <ha-icon icon="mdi:plus" slot="icon"></ha-icon> ${this._localize('add_badge')}
           </ha-button>
         </div>
       `}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

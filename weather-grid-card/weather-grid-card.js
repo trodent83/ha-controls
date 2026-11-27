@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
 
@@ -338,7 +338,8 @@ class WeatherGridCard extends HAControlBase {
     if (!warningObj) return null;
     const state = warningObj.state;
     if (state && !['off', 'none', 'unknown', 'unavailable', 'no_warning', 'no warning', '0'].includes(state.toLowerCase())) {
-      return warningObj.attributes.friendly_name ? `${warningObj.attributes.friendly_name}: ${state}` : state;
+      const warningName = this._getEntityName(warningObj);
+      return warningName ? `${warningName}: ${state}` : state;
     }
     return null;
   }
@@ -420,7 +421,7 @@ class WeatherGridCard extends HAControlBase {
         <div class="header-container">
           <div class="title-area">
             <ha-icon class="title-icon" icon="mdi:weather-partly-cloudy"></ha-icon>
-            <span>${this.config.name || stateObj.attributes.friendly_name || "Weather Forecast"}</span>
+            <span>${this.config.name || this._getEntityName(stateObj, "Weather Forecast")}</span>
           </div>
         </div>
 

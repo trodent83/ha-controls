@@ -60,7 +60,7 @@ export class HAControlBase extends LitElement {
         entityRegex.lastIndex = 0;
         while ((match = entityRegex.exec(obj)) !== null) {
           const parts = match[1].split('.');
-          if (parts.length === 2 && /^(light|switch|sensor|binary_sensor|input_select|input_number|input_text|input_boolean|media_player|climate|vacuum|timer|weather|todo|person|device_tracker|group|automation|script|scene|notify|number|select|update|button)$/.test(parts[0])) {
+          if (parts.length === 2 && /^(light|switch|sensor|binary_sensor|input_select|input_number|input_text|input_boolean|media_player|climate|vacuum|timer|weather|todo|person|device_tracker|group|automation|script|scene|notify|number|select|update|button|calendar|cover|fan|lock|camera|sun|alarm_control_panel|water_heater|humidifier|valve|remote|input_datetime|counter|schedule|event|siren|image)$/.test(parts[0])) {
             entities.add(match[1]);
           }
         }
@@ -105,6 +105,7 @@ export class HAControlBase extends LitElement {
     if (changedProps.has('hass')) {
       const oldHass = changedProps.get('hass');
       if (!oldHass || !this.hass || !this.config) return true;
+      if (oldHass.language !== this.hass.language) return true;
 
       const watched = this._getWatchedEntities(this.config);
       let hasChanges = false;
@@ -173,6 +174,7 @@ export class HAControlBase extends LitElement {
    */
   async _loadTranslations(lang) {
     if (!this.translationPath) return;
+    if (!lang || typeof lang !== 'string') lang = 'en';
 
     this._loadedLang = lang;
     this._translationsLoaded = false;
@@ -298,6 +300,28 @@ export class HAControlBase extends LitElement {
     }
 
     return translated;
+  }
+
+  /**
+   * Resolves a localized display name for an entity using Home Assistant's
+   * context-aware `formatEntityName` (2026.4+ / 2026.11+) with safe fallback to `friendly_name` or `entity_id`.
+   *
+   * @param {Object|null} stateObj - Home Assistant state object
+   * @param {string} [fallbackId=""] - Fallback identifier when stateObj is missing
+   * @returns {string} Display name
+   * @protected
+   */
+  _getEntityName(stateObj, fallbackId = "") {
+    if (!stateObj) return fallbackId;
+    if (typeof this.hass?.formatEntityName === "function") {
+      try {
+        const formatted = this.hass.formatEntityName(stateObj, [{ type: "device" }, { type: "entity" }]);
+        if (formatted) return formatted;
+      } catch (e) {
+        // Fall back cleanly if hass.formatEntityName signature differs or is mocked
+      }
+    }
+    return stateObj.attributes?.friendly_name || stateObj.entity_id || fallbackId;
   }
 
   /**

@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.6';
 
 /**
  * VGN/VAG API endpoint for departures using the VGN outer-network EFA endpoint.
@@ -195,10 +195,16 @@ class VGNDepartureCard extends HAControlBase {
 
   updated(changedProps) {
     super.updated(changedProps);
-    if (changedProps.has('hass') && this.config?.calendar_entity) {
+    if (changedProps.has('hass')) {
       const oldHass = changedProps.get('hass');
-      const calEntity = this.config.calendar_entity;
-      if (oldHass && this.hass) {
+      const calEntity = this.config?.calendar_entity;
+      if (!oldHass && this.hass) {
+        if (calEntity) {
+          this._fetchCalendarDepartures();
+        } else {
+          this._fetchDepartures();
+        }
+      } else if (oldHass && this.hass && calEntity) {
         if (oldHass.states[calEntity] !== this.hass.states[calEntity]) {
           // Automatically invalidate cache and re-fetch when calendar state changes
           CALENDAR_CACHE.delete(calEntity);

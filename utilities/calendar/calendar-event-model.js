@@ -10,6 +10,16 @@ export class CalendarEventModel {
      * 
      * @param {Object} originEvent - Raw event object fetched from Home Assistant REST API
      */
+    _parseEventDate(dateObj) {
+        if (!dateObj) return new Date(NaN);
+        if (dateObj.dateTime) return new Date(dateObj.dateTime);
+        if (typeof dateObj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateObj.date)) {
+            const [y, m, d] = dateObj.date.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+        return new Date(dateObj.date);
+    }
+
     constructor(originEvent) {
         /**
          * Raw event object from Home Assistant.
@@ -21,13 +31,13 @@ export class CalendarEventModel {
          * @type {Date}
          * @private
          */
-        this._start = new Date(originEvent.start.dateTime || originEvent.start.date);
+        this._start = this._parseEventDate(originEvent.start);
         /**
          * End Date of the event.
          * @type {Date}
          * @private
          */
-        this._end = new Date(originEvent.end.dateTime || originEvent.end.date);
+        this._end = this._parseEventDate(originEvent.end);
     }
 
     /**

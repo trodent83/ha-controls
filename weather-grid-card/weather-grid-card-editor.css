@@ -52,10 +52,6 @@ ha-button {
   cursor: pointer;
 }
 
-ha-button.warning {
-  --mdc-theme-primary: var(--error-color, #f44336) !important;
-}
-
 ha-icon {
   --mdc-icon-size: 16px;
 }

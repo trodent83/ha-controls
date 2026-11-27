@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.16';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.43';
 
 /**
  * MultiStateCardEditor
@@ -62,7 +62,8 @@ class MultiStateCardEditor extends HAControlBase {
     const knownKeys = [
       "layout",
       "entities",
-      "show_unavailable"
+      "show_unavailable",
+      "dim_unavailable"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -242,6 +243,11 @@ class MultiStateCardEditor extends HAControlBase {
           }
         }
       },
+      {
+        name: "dim_unavailable",
+        label: this._localize('dim_unavailable') || "Dim Unavailable Entities",
+        selector: { boolean: {} }
+      },
     ];
   }
 
@@ -264,12 +270,14 @@ class MultiStateCardEditor extends HAControlBase {
     };
     if (this._config.layout !== undefined) cleaned.layout = this._config.layout;
     addIfDiff("show_unavailable", false);
+    addIfDiff("dim_unavailable", true);
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
         const e = {};
         if (ent.entity !== undefined) e.entity = ent.entity;
         if (ent.disabled_expression !== undefined) e.disabled_expression = ent.disabled_expression;
+        if (ent.dim_unavailable !== undefined) e.dim_unavailable = ent.dim_unavailable;
         if (ent.state_animations !== undefined) e.state_animations = ent.state_animations;
         if (ent.tap_action !== undefined) e.tap_action = ent.tap_action;
         if (ent.hold_action !== undefined) e.hold_action = ent.hold_action;
@@ -328,7 +336,7 @@ class MultiStateCardEditor extends HAControlBase {
           <div class="card-content">
             <ha-form
               .hass=${this.hass}
-              .data=${this._config}
+              .data=${{ dim_unavailable: true, ...this._config }}
               .schema=${this._globalSchema()}
               .computeLabel=${(schema) => schema.label || schema.name}
               @value-changed=${this._globalValueChanged}
@@ -344,6 +352,7 @@ class MultiStateCardEditor extends HAControlBase {
       const combinedData = {
         entity: ent.entity || "",
         disabled_expression: ent.disabled_expression || "",
+        dim_unavailable: ent.dim_unavailable ?? (this._config.dim_unavailable !== false),
         tap_action: ent.tap_action || { action: "none" },
         hold_action: ent.hold_action || { action: "none" }
       };
@@ -351,6 +360,7 @@ class MultiStateCardEditor extends HAControlBase {
       const combinedSchema = [
         { name: "entity", label: this._localize('entity_override'), selector: { entity: {} } },
         { name: "disabled_expression", label: this._localize('disabled_expression') || "Disabled Expression", selector: { text: {} } },
+        { name: "dim_unavailable", label: this._localize('dim_unavailable') || "Dim Unavailable Entities", selector: { boolean: {} } },
         { name: "tap_action", label: this._localize('tap_action'), selector: { "ui-action": {} } },
         { name: "hold_action", label: this._localize('hold_action'), selector: { "ui-action": {} } }
       ];
@@ -439,7 +449,7 @@ class MultiStateCardEditor extends HAControlBase {
           </div>
 
           <div class="add-button-container">
-            <ha-button raised @click=${this._addEntity}>
+            <ha-button appearance="filled" @click=${this._addEntity}>
               <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
               ${this._localize('add_entity')}
             </ha-button>
@@ -448,11 +458,11 @@ class MultiStateCardEditor extends HAControlBase {
       `}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

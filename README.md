@@ -145,14 +145,12 @@ options_config:
 To build the rich visual configuration editors and card controls, this project relies on the following standard Home Assistant frontend custom elements:
 
 - **`ha-card`**: Unified background wrapper card styling.
-- **`ha-button`**: Standard interactive configuration actions/buttons.
+- **`ha-button`**: Standard interactive configuration actions/buttons (Web Awesome `appearance` and `variant` attributes).
 - **`ha-icon-button`**: Icon-based visual action buttons.
 - **`ha-icon`**: Component for displaying standard Material Design Icons (`mdi:*`).
 - **`ha-input`**: Core input element used for textual and numeric configurations.
-- **`ha-select`**: Dropdown select container.
-- **`ha-list-item`**: Selectable options inside dropdown menus.
-- **`ha-switch`**: Standard toggle switches.
-- **`ha-formfield`**: Form wrappers supplying interactive label rows.
+- **`ha-select`**: Dropdown select container using declarative `.options` arrays and `@selected` events.
+- **`ha-switch`**: Standard toggle switches (with label text placed directly inside the default slot).
 - **`ha-form`**: Dynamic schema-based configuration selector layout engine.
 - **`ha-expansion-panel`**: Collapsible container for grouping editor settings categories.
 - **`ha-entity-picker`**: Entity search and selection input.

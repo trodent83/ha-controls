@@ -1,11 +1,11 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.36';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.38';
 
 /**
  * TaskListCardItem
@@ -199,7 +199,7 @@ class TaskListCardItem extends HAControlBase {
         const entity = this.hass.states[t.entity_id];
         if (!entity) return '';
         const style = this.config.source_color ? `--source-color: ${this.config.source_color}` : '';
-        return html`<div class="task-source" style=${style}><ha-icon icon="${entity.attributes.icon || 'mdi:checkbox-marked-circle-outline'}"></ha-icon><span>${entity.attributes.friendly_name || t.entity_id}</span></div>`;
+        return html`<div class="task-source" style=${style}><ha-icon icon="${entity.attributes.icon || 'mdi:checkbox-marked-circle-outline'}"></ha-icon><span>${this._getEntityName(entity, t.entity_id)}</span></div>`;
       })() : ''}
       </div>
     `;

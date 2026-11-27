@@ -1,10 +1,10 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.9";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.4";
+const VERSION = "1.0.5";
 
 /**
  * StateValueFeature
@@ -165,7 +165,7 @@ class StateValueFeature extends HAControlThresholdBase {
     }
 
     const featureColor = matchedColor || this.config.color || this.color || 'inherit';
-    const matchedAnimClass = matchedAnim || '';
+    const matchedAnimClass = matchedAnim || this.config.animation || '';
 
     const style = `
       color: ${featureColor};

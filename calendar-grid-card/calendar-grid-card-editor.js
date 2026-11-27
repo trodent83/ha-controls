@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.59';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.60';
 
 /**
  * CalendarGridCardEditor
@@ -368,12 +368,10 @@ class CalendarGridCardEditor extends HAControlBase {
               .computeLabel=${(s) => s.label}
               @value-changed=${(ev) => this._formValueChanged(ev)}
           ></ha-form>
-          <ha-formfield label="${this._localize('cgc.editor.week_view')}">
-              <ha-switch
-                  .checked=${this._config.default_view === 'week'}
-                  @change=${(ev) => this._viewChanged(ev)}
-              ></ha-switch>
-          </ha-formfield>
+          <ha-switch
+              .checked=${this._config.default_view === 'week'}
+              @change=${(ev) => this._viewChanged(ev)}
+          >${this._localize('cgc.editor.week_view')}</ha-switch>
           <div class="day-names-container">
               <div class="header" @click=${() => this._toggleDayNames()}>
                   <span>${this._localize('cgc.editor.day_names')}</span>
@@ -403,36 +401,30 @@ class CalendarGridCardEditor extends HAControlBase {
               .configValue=${"today_border"}
               @input=${(ev) => this._valueChanged(ev)}
           ></ha-input>
-          <ha-formfield label="Rolling Month View (30 Days)">
-              <ha-switch
-                  .checked=${this._config.rolling_month === true}
-                  .configValue=${"rolling_month"}
-                  .value=${"on"}
-                  @change=${(ev) => this._valueChanged(ev)}
-              ></ha-switch>
-          </ha-formfield>
+          <ha-switch
+              .checked=${this._config.rolling_month === true}
+              .configValue=${"rolling_month"}
+              .value=${"on"}
+              @change=${(ev) => this._valueChanged(ev)}
+          >Rolling Month View (30 Days)</ha-switch>
           <ha-input
               label="Month Start Day (z.B. 01)"
               .value=${this._config.month_start || ''}
               .configValue=${"month_start"}
               @input=${(ev) => this._valueChanged(ev)}
           ></ha-input>
-          <ha-formfield label="${this._localize('cgc.editor.show_finished_events')}">
-              <ha-switch
-                  .checked=${this._config.show_finished_events !== false}
-                  .configValue=${"show_finished_events"}
-                  .value=${"on"}
-                  @change=${(ev) => this._valueChanged(ev)}
-              ></ha-switch>
-          </ha-formfield>
-          <ha-formfield label="${this._localize('cgc.editor.show_refresh_button')}">
-              <ha-switch
-                  .checked=${this._config.show_refresh_button !== false}
-                  .configValue=${"show_refresh_button"}
-                  .value=${"on"}
-                  @change=${(ev) => this._valueChanged(ev)}
-              ></ha-switch>
-          </ha-formfield>
+          <ha-switch
+              .checked=${this._config.show_finished_events !== false}
+              .configValue=${"show_finished_events"}
+              .value=${"on"}
+              @change=${(ev) => this._valueChanged(ev)}
+          >${this._localize('cgc.editor.show_finished_events')}</ha-switch>
+          <ha-switch
+              .checked=${this._config.show_refresh_button !== false}
+              .configValue=${"show_refresh_button"}
+              .value=${"on"}
+              @change=${(ev) => this._valueChanged(ev)}
+          >${this._localize('cgc.editor.show_refresh_button')}</ha-switch>
           <ha-form
               .hass=${this.hass}
               .data=${{ sidebar_position: this._config.sidebar_position || 'right' }}
@@ -460,30 +452,22 @@ class CalendarGridCardEditor extends HAControlBase {
           <div class="event-features-container" style="margin-top: 16px; border-top: 1px solid var(--divider-color); padding-top: 16px;">
               <div class="heading" style="font-weight: 500; margin-bottom: 8px;">${this._localize('cgc.editor.event_features') || 'Event Details Dialog Features'}</div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                  <ha-formfield label="${this._localize('cgc.editor.feature_time') || 'Show Time'}">
-                      <ha-switch
-                          .checked=${hasTime}
-                          @change=${(ev) => this._toggleEventFeature('time', ev.target.checked)}
-                      ></ha-switch>
-                  </ha-formfield>
-                  <ha-formfield label="${this._localize('cgc.editor.feature_location') || 'Show Location'}">
-                      <ha-switch
-                          .checked=${hasLocation}
-                          @change=${(ev) => this._toggleEventFeature('location', ev.target.checked)}
-                      ></ha-switch>
-                  </ha-formfield>
-                  <ha-formfield label="${this._localize('cgc.editor.feature_description') || 'Show Description'}">
-                      <ha-switch
-                          .checked=${hasDescription}
-                          @change=${(ev) => this._toggleEventFeature('description', ev.target.checked)}
-                      ></ha-switch>
-                  </ha-formfield>
-                  <ha-formfield label="${this._localize('cgc.editor.feature_attendees') || 'Show Attendees'}">
-                      <ha-switch
-                          .checked=${hasAttendees}
-                          @change=${(ev) => this._toggleEventFeature('attendees', ev.target.checked)}
-                      ></ha-switch>
-                  </ha-formfield>
+                  <ha-switch
+                      .checked=${hasTime}
+                      @change=${(ev) => this._toggleEventFeature('time', ev.target.checked)}
+                  >${this._localize('cgc.editor.feature_time') || 'Show Time'}</ha-switch>
+                  <ha-switch
+                      .checked=${hasLocation}
+                      @change=${(ev) => this._toggleEventFeature('location', ev.target.checked)}
+                  >${this._localize('cgc.editor.feature_location') || 'Show Location'}</ha-switch>
+                  <ha-switch
+                      .checked=${hasDescription}
+                      @change=${(ev) => this._toggleEventFeature('description', ev.target.checked)}
+                  >${this._localize('cgc.editor.feature_description') || 'Show Description'}</ha-switch>
+                  <ha-switch
+                      .checked=${hasAttendees}
+                      @change=${(ev) => this._toggleEventFeature('attendees', ev.target.checked)}
+                  >${this._localize('cgc.editor.feature_attendees') || 'Show Attendees'}</ha-switch>
               </div>
           </div>
         </div>
@@ -591,12 +575,10 @@ class CalendarGridCardEditor extends HAControlBase {
                                               .value=${filter.pattern || ''}
                                               @input=${(ev) => this._filterChanged(ev, index, filterIndex, 'pattern')}
                                           ></ha-input>
-                                          <ha-formfield label="${this._localize('cgc.editor.case_sensitive')}">
-                                              <ha-switch
-                                                  .checked=${filter.case_sensitive !== false}
-                                                  @change=${(ev) => this._filterChanged(ev, index, filterIndex, 'case_sensitive')}
-                                              ></ha-switch>
-                                          </ha-formfield>
+                                          <ha-switch
+                                              .checked=${filter.case_sensitive !== false}
+                                              @change=${(ev) => this._filterChanged(ev, index, filterIndex, 'case_sensitive')}
+                                          >${this._localize('cgc.editor.case_sensitive')}</ha-switch>
                                           <ha-icon-button
                                               @click=${() => this._removeFilter(index, filterIndex)}
                                           ><ha-icon icon="mdi:delete-outline"></ha-icon></ha-icon-button>
@@ -621,11 +603,11 @@ class CalendarGridCardEditor extends HAControlBase {
       `}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

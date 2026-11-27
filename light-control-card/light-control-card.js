@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -66,6 +66,8 @@ class LightControlCard extends HAControlBase {
   _toggleState(e) {
     e.stopPropagation();
     if (!this.hass || !this.config) return;
+    const stateObj = this.hass.states[this.config.entity];
+    if (!stateObj || ["unavailable", "unknown"].includes(stateObj.state)) return;
     this.hass.callService("light", "toggle", {
       entity_id: this.config.entity
     });
@@ -89,17 +91,18 @@ class LightControlCard extends HAControlBase {
   }
 
   /**
-   * Adjusts the color temperature in mireds.
+   * Adjusts the color temperature in Kelvin.
    * 
    * @param {Event} e - Input event containing range value
    * @private
    */
   _setColorTemp(e) {
     if (!this.hass || !this.config) return;
-    const value = parseInt(e.target.value);
+    const value = parseInt(e.target.value, 10);
+    if (isNaN(value)) return;
     this.hass.callService("light", "turn_on", {
       entity_id: this.config.entity,
-      color_temp: value
+      color_temp_kelvin: value
     });
   }
 
@@ -137,7 +140,7 @@ class LightControlCard extends HAControlBase {
     const isOn = stateObj.state === "on";
 
     // Extract attributes
-    const name = this.config.name || stateObj.attributes.friendly_name || entityId;
+    const name = this.config.name || this._getEntityName(stateObj, entityId);
     const icon = this.config.icon || stateObj.attributes.icon || "mdi:lightbulb";
 
     const brightness = stateObj.attributes.brightness || 0;
@@ -146,13 +149,13 @@ class LightControlCard extends HAControlBase {
     const supportedModes = stateObj.attributes.supported_color_modes || [];
     const colorMode = stateObj.attributes.color_mode;
 
-    const supportsBrightness = supportedModes.includes("brightness") || stateObj.attributes.brightness !== undefined;
+    const supportsBrightness = supportedModes.some(m => ["brightness", "color_temp", "hs", "rgb", "rgbw", "rgbww", "xy"].includes(m)) || stateObj.attributes.brightness !== undefined;
     const supportsColorTemp = supportedModes.includes("color_temp");
-    const supportsColor = supportedModes.some(m => ["hs", "rgb", "xy"].includes(m));
+    const supportsColor = supportedModes.some(m => ["hs", "rgb", "rgbw", "rgbww", "xy"].includes(m));
 
-    const minMireds = stateObj.attributes.min_mireds || 153;
-    const maxMireds = stateObj.attributes.max_mireds || 500;
-    const colorTemp = stateObj.attributes.color_temp || minMireds;
+    const minKelvin = stateObj.attributes.min_color_temp_kelvin || 2000;
+    const maxKelvin = stateObj.attributes.max_color_temp_kelvin || 6500;
+    const colorTempKelvin = stateObj.attributes.color_temp_kelvin || Math.round((minKelvin + maxKelvin) / 2);
 
     const hsColor = stateObj.attributes.hs_color || [0, 0];
     const hue = hsColor[0];
@@ -237,15 +240,15 @@ class LightControlCard extends HAControlBase {
             <div class="control-row">
               <div class="control-label">
                 <span>${this._localize('color_temp') || 'Color Temp'}</span>
-                <span class="control-value">${stateObj.attributes.color_temp_kelvin || Math.round(1000000 / colorTemp)}K</span>
+                <span class="control-value">${colorTempKelvin}K</span>
               </div>
               <div class="slider-container">
                 <input
                   type="range"
                   class="light-slider temp-slider"
-                  .min="${minMireds}"
-                  .max="${maxMireds}"
-                  .value="${colorTemp}"
+                  .min="${minKelvin}"
+                  .max="${maxKelvin}"
+                  .value="${colorTempKelvin}"
                   @input="${this._setColorTemp}"
                 />
               </div>

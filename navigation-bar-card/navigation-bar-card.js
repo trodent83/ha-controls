@@ -1,10 +1,10 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.9";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.8';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.9';
 
 /**
  * NavigationBarCard

@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.8';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.9';
 
 /**
  * NavigationBarCardEditor
@@ -416,12 +416,11 @@ class NavigationBarCardEditor extends HAControlBase {
                         .value="${filter.pattern || ''}"
                         @input="${(e) => this._filterChanged(e, idx, filterIdx, 'pattern')}"
                       ></ha-input>
-                      <ha-formfield label="${this._localize('case_sensitive') || 'Case Sensitive'}" style="flex: 1; display: inline-flex; align-items: center;">
-                        <ha-switch
-                          .checked="${filter.case_sensitive !== false}"
-                          @change="${(e) => this._filterChanged(e, idx, filterIdx, 'case_sensitive')}"
-                        ></ha-switch>
-                      </ha-formfield>
+                      <ha-switch
+                        style="flex: 1; display: inline-flex; align-items: center;"
+                        .checked="${filter.case_sensitive !== false}"
+                        @change="${(e) => this._filterChanged(e, idx, filterIdx, 'case_sensitive')}"
+                      >${this._localize('case_sensitive') || 'Case Sensitive'}</ha-switch>
                       <ha-icon-button
                         @click="${() => this._removeFilter(idx, filterIdx)}"
                       ><ha-icon icon="mdi:delete-outline"></ha-icon></ha-icon-button>
@@ -501,18 +500,18 @@ class NavigationBarCardEditor extends HAControlBase {
           `;
     })}
         
-        <ha-button raised @click=${this._addItem} style="margin-top: 8px;">
+        <ha-button appearance="filled" @click=${this._addItem} style="margin-top: 8px;">
           <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
           ${this._localize('add_item') || 'Add Item'}
         </ha-button>
       </div>
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.36';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.38';
 
 /**
  * TaskDelayCard
@@ -439,12 +439,13 @@ export class TaskDelayCard extends HAControlBase {
   }
 }
 
-customElements.define("task-delay-card", TaskDelayCard);
-
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "task-delay-card",
-  name: "Task Delay Card",
-  description: "A helper card for delaying or rescheduling todo tasks by days, weeks, or months.",
-  preview: false
-});
+if (!customElements.get("task-delay-card")) {
+  customElements.define("task-delay-card", TaskDelayCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "task-delay-card",
+    name: "Task Delay Card",
+    description: "A helper card for delaying or rescheduling todo tasks by days, weeks, or months.",
+    preview: false
+  });
+}

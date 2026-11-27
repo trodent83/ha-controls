@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -831,12 +831,10 @@ class VacuumMapCardEditor extends HAControlBase {
         <div class="rooms-editor-container">
           <!-- Toggle Edit/Placement Mode -->
           <div class="input-row" style="margin-bottom: 8px;">
-            <ha-formfield label="Interactive Placement Mode (Drag & Resize on Map)">
-              <ha-switch
-                .checked=${this._config.edit_mode === true}
-                @change=${(e) => this._toggleEditMode(e)}
-              ></ha-switch>
-            </ha-formfield>
+            <ha-switch
+              .checked=${this._config.edit_mode === true}
+              @change=${(e) => this._toggleEditMode(e)}
+            >Interactive Placement Mode (Drag & Resize on Map)</ha-switch>
           </div>
 
           <!-- Add Room Form -->
@@ -855,7 +853,7 @@ class VacuumMapCardEditor extends HAControlBase {
                 @input=${(e) => { this._newRoomLabel = e.target.value; }}
               ></ha-input>
             </div>
-            <ha-button @click=${this._addCustomRoom} outlined style="align-self: flex-end;">
+            <ha-button @click=${this._addCustomRoom} appearance="outlined" style="align-self: flex-end;">
               <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
               Add Room
             </ha-button>
@@ -865,19 +863,19 @@ class VacuumMapCardEditor extends HAControlBase {
           <div class="editor-section-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <span>Rooms Layout & Settings (${rooms.length})</span>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-              <ha-button @click=${this._autoExtractLayout} outlined style="--mdc-theme-primary: var(--primary-color);">
+              <ha-button @click=${this._autoExtractLayout} appearance="outlined" variant="brand">
                 <ha-icon icon="mdi:auto-upload" slot="icon"></ha-icon>
                 Auto-Extract
               </ha-button>
-              <ha-button @click=${this._flipLayoutHorizontal} outlined title="Flip Horizontally">
+              <ha-button @click=${this._flipLayoutHorizontal} appearance="outlined" title="Flip Horizontally">
                 <ha-icon icon="mdi:flip-horizontal" slot="icon"></ha-icon>
                 Flip H
               </ha-button>
-              <ha-button @click=${this._flipLayoutVertical} outlined title="Flip Vertically">
+              <ha-button @click=${this._flipLayoutVertical} appearance="outlined" title="Flip Vertically">
                 <ha-icon icon="mdi:flip-vertical" slot="icon"></ha-icon>
                 Flip V
               </ha-button>
-              <ha-button @click=${this._rotateLayout90} outlined title="Rotate 90 Degrees Clockwise">
+              <ha-button @click=${this._rotateLayout90} appearance="outlined" title="Rotate 90 Degrees Clockwise">
                 <ha-icon icon="mdi:rotate-right" slot="icon"></ha-icon>
                 Rotate 90°
               </ha-button>
@@ -916,24 +914,19 @@ class VacuumMapCardEditor extends HAControlBase {
                             <ha-select
                               label="Home Assistant Room Name (select.*_name)"
                               .value=${nameStateObj.state}
-                              @closed=${(e) => {
-                e.stopPropagation();
-                const target = e.target;
-                if (target.value !== undefined && target.value !== nameStateObj.state) {
+                              .options=${nameStateObj.attributes.options.map(opt => ({ value: opt, label: opt }))}
+                              @selected=${(e) => {
+                const val = e.detail?.value ?? e.target?.value;
+                if (val !== undefined && val !== nameStateObj.state) {
                   this.hass.callService('select', 'select_option', {
                     entity_id: nameEntityId,
-                    option: target.value
+                    option: val
                   });
                 }
               }}
-                              fixedMenuPosition
-                              naturalMenuWidth
+                              @closed=${(e) => e.stopPropagation()}
                               style="width: 100%;"
-                            >
-                              ${nameStateObj.attributes.options.map(opt => html`
-                                <ha-list-item .value=${opt}>${opt}</ha-list-item>
-                              `)}
-                            </ha-select>
+                            ></ha-select>
                           ` : html`
                             <ha-input
                               label="Home Assistant Room Name (select.*_name)"
@@ -1013,8 +1006,8 @@ class VacuumMapCardEditor extends HAControlBase {
                         <div class="shape-segment-card" style="border: 1px solid var(--divider-color); border-radius: 6px; padding: 8px; margin-bottom: 10px; background: rgba(255, 255, 255, 0.02);">
                           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                             <span style="font-weight: 500; font-size: 11px; color: var(--secondary-text-color);">Segment #${idx + 1}</span>
-                            <ha-button @click=${() => this._deleteShape(id, idx)} class="danger-button" outlined style="--mdc-theme-primary: var(--error-color); --mdc-icon-button-size: 28px;">
-                              <ha-icon icon="mdi:close" style="--mdc-icon-size: 16px;"></ha-icon>
+                            <ha-button @click=${() => this._deleteShape(id, idx)} appearance="outlined" variant="danger" size="s">
+                              <ha-icon icon="mdi:close" slot="icon"></ha-icon>
                               Remove
                             </ha-button>
                           </div>
@@ -1048,21 +1041,19 @@ class VacuumMapCardEditor extends HAControlBase {
                       `)}
                       
                       <div class="input-row" style="margin-top: 4px; margin-bottom: 8px;">
-                        <ha-button @click=${() => this._addShape(id)} outlined>
+                        <ha-button @click=${() => this._addShape(id)} appearance="outlined">
                           <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
                           Add Shape Segment
                         </ha-button>
                       </div>
 
                       <div class="input-row" style="justify-content: space-between; margin-top: 8px;">
-                        <ha-formfield label="Disable Room">
-                          <ha-switch
-                            .checked=${room.disabled === true}
-                            @change=${(e) => this._updateRoomProp(id, 'disabled', e.target.checked)}
-                          ></ha-switch>
-                        </ha-formfield>
+                        <ha-switch
+                          .checked=${room.disabled === true}
+                          @change=${(e) => this._updateRoomProp(id, 'disabled', e.target.checked)}
+                        >Disable Room</ha-switch>
                         
-                        <ha-button @click=${(e) => this._deleteRoom(e, id)} class="danger-button" outlined>
+                        <ha-button @click=${(e) => this._deleteRoom(e, id)} appearance="outlined" variant="danger">
                           <ha-icon icon="mdi:trash-can-outline" slot="icon"></ha-icon>
                           Delete Room Config
                         </ha-button>
@@ -1077,11 +1068,11 @@ class VacuumMapCardEditor extends HAControlBase {
       `}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

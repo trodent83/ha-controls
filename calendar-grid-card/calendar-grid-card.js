@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
 
@@ -509,6 +509,7 @@ class CalendarGridCard extends HAControlBase {
     }
 
     // Pre-build a date→events map once per render (avoids O(days×events) scanning in the cell loop)
+    const toLocalDateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const now = new Date();
     const showFinished = this.config.show_finished_events !== false;
     const eventsByDay = new Map();
@@ -519,10 +520,14 @@ class CalendarGridCard extends HAControlBase {
       const spanStart = new Date(event.start);
       spanStart.setHours(0, 0, 0, 0);
       const spanEnd = new Date(event.end);
+      const endsAtMidnight = spanEnd.getHours() === 0 && spanEnd.getMinutes() === 0 && spanEnd.getSeconds() === 0 && spanEnd.getMilliseconds() === 0;
       spanEnd.setHours(0, 0, 0, 0);
+      if ((event.isAllDay || endsAtMidnight) && spanEnd > spanStart) {
+        spanEnd.setDate(spanEnd.getDate() - 1);
+      }
       const cur = new Date(spanStart);
       while (cur <= spanEnd) {
-        const key = cur.toISOString().split('T')[0];
+        const key = toLocalDateKey(cur);
         if (!eventsByDay.has(key)) eventsByDay.set(key, []);
         eventsByDay.get(key).push(event);
         cur.setDate(cur.getDate() + 1);
@@ -568,7 +573,7 @@ class CalendarGridCard extends HAControlBase {
             ${weekDays.map(d => html`<div class="day-header">${d}</div>`)}
             
             ${days.map(day => {
-      const dateStr = day.toISOString().split('T')[0];
+      const dateStr = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
       const isToday = day.getDate() === now.getDate() &&
         day.getMonth() === now.getMonth() &&
         day.getFullYear() === now.getFullYear();
@@ -629,7 +634,7 @@ class CalendarGridCard extends HAControlBase {
                 ${this.config.entities.map(entityConf => {
       const entityId = typeof entityConf === "object" ? entityConf.entity : entityConf;
       const entityState = this.hass.states[entityId];
-      const friendlyName = (typeof entityConf === "object" && entityConf.name) ? entityConf.name : (entityState ? entityState.attributes.friendly_name : entityId);
+      const friendlyName = (typeof entityConf === "object" && entityConf.name) ? entityConf.name : this._getEntityName(entityState, entityId);
       const isChecked = !this._disabledCalendars.has(entityId);
 
       const color = typeof entityConf === "object" ? entityConf.color : undefined;
@@ -752,7 +757,7 @@ class CalendarGridCard extends HAControlBase {
     if (action.action === 'none') return;
 
     if (action.action === 'popup') {
-      const dateStr = day.toISOString().split('T')[0];
+      const dateStr = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
       const locale = this.hass.locale || { language: 'en' };
       const dateLabel = day.toLocaleDateString(locale.language, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
@@ -845,7 +850,7 @@ class CalendarGridCard extends HAControlBase {
     const color = (typeof entityConf === 'object' && entityConf.color) ? entityConf.color : 'var(--primary-color)';
     const calendarName = (typeof entityConf === 'object' && entityConf.name)
       ? entityConf.name
-      : (this.hass.states[event.entity_id]?.attributes?.friendly_name || event.entity_id);
+      : this._getEntityName(this.hass.states[event.entity_id], event.entity_id);
 
     // Get active user language / locale
     const lang = this.hass.language || 'en';

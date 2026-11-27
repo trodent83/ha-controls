@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.18';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.43';
 
 /**
  * MultiStateCard
@@ -131,7 +131,12 @@ class MultiStateCard extends HAControlBase {
             }
           }
 
-          const isUnavailable = !stateObj || stateObj.state === 'unavailable';
+          const isUnavailable = Boolean(entityId) && (!stateObj || stateObj.state === 'unavailable');
+          const cardDim = this.config.dim_unavailable !== false;
+          const dimUnavailable = (typeof entConf === 'object' && entConf.dim_unavailable !== undefined)
+            ? entConf.dim_unavailable
+            : cardDim;
+          const applyUnavailableStyle = isUnavailable && dimUnavailable;
           const isDisabled = (typeof entConf === 'object' && entConf.disabled_expression)
             ? !!this._evalExpression(entConf.disabled_expression, stateObj)
             : false;
@@ -141,7 +146,7 @@ class MultiStateCard extends HAControlBase {
 
           return html`<div class="multi-state-entity">
             <div
-              class="btn ${isUnavailable ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
+              class="btn ${applyUnavailableStyle ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
               @click="${() => this._runAction(entConf, 'tap')}"
               @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold'); }}"
             >
@@ -210,6 +215,7 @@ class MultiStateCard extends HAControlBase {
     }
     this.config = {
       show_unavailable: false,
+      dim_unavailable: true,
       ...config
     };
   }

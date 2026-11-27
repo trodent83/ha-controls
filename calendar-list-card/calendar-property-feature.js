@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 
 /**
@@ -148,7 +148,7 @@ class CalendarPropertyFeature extends HAControlBase {
       case "calendar_name": {
         const entityId = event.entity_id;
         const state = this.hass.states[entityId];
-        return state?.attributes?.friendly_name || entityId || "";
+        return this._getEntityName(state, entityId) || "";
       }
 
       case "attendees": {

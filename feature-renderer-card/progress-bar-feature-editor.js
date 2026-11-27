@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * ProgressBarFeatureEditor
@@ -12,7 +12,7 @@ class ProgressBarFeatureEditor extends HAControlBase {
   }
 
   get translationPath() { return "/local/ha-controls/feature-renderer-card/translations"; }
-  get translationVersion() { return "0.1.36"; }
+  get translationVersion() { return "0.1.41"; }
 
   setConfig(config) {
     this._config = config;

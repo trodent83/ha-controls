@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 
 /**
@@ -185,7 +185,7 @@ class CalendarListCardRow extends HAControlBase {
         return html`
               <div class="event-source" style=${style}>
                 <ha-icon icon="${entity.attributes.icon || 'mdi:calendar'}"></ha-icon>
-                <span>${entity.attributes.friendly_name || this.event.entity_id}</span>
+                <span>${this._getEntityName(entity, this.event.entity_id)}</span>
               </div>`;
       })() : ''}
           

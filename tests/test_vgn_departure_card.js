@@ -98,6 +98,14 @@ describe("VGNDepartureCard - Formatters, Cache, In-Flight Deduplication & Refres
       assert.equal(card.translationPath, "/local/ha-controls/vgn-departure-card/translations");
       assert.ok(card.translationVersion, "Must provide translationVersion");
     });
+
+    it("vgn-departure-card-editor.js must NOT use removed 2026.11 UI elements", () => {
+      const editorCode = fs.readFileSync(path.join(CARD_DIR, "vgn-departure-card-editor.js"), "utf8");
+      assert.doesNotMatch(editorCode, /<ha-formfield\b/, "Must not use removed <ha-formfield>");
+      assert.doesNotMatch(editorCode, /<ha-textfield\b/, "Must not use removed <ha-textfield>");
+      assert.doesNotMatch(editorCode, /<mwc-list-item\b/, "Must not use removed <mwc-list-item>");
+      assert.doesNotMatch(editorCode, /<ha-list-item\b/, "Must not use legacy <ha-list-item>");
+    });
   });
 
   describe("2. Date and Time Formatting Helpers (_fmtDate, _fmtTime, _fmtTimeHM)", () => {

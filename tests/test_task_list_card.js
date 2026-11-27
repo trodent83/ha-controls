@@ -72,6 +72,14 @@ describe("TaskListCard - Task Click, Toggle & Refresh Regression Suite", () => {
         assert.equal(fileVer, loaderVer, `${file} default version (${fileVer}) must match loader (${loaderVer})`);
       }
     });
+
+    it("task-list-card-editor.js must NOT use removed 2026.11 UI elements", () => {
+      const editorCode = fs.readFileSync(path.join(CARD_DIR, "task-list-card-editor.js"), "utf8");
+      assert.doesNotMatch(editorCode, /<ha-formfield\b/, "Must not use removed <ha-formfield>");
+      assert.doesNotMatch(editorCode, /<ha-textfield\b/, "Must not use removed <ha-textfield>");
+      assert.doesNotMatch(editorCode, /<mwc-list-item\b/, "Must not use removed <mwc-list-item>");
+      assert.doesNotMatch(editorCode, /<ha-list-item\b/, "Must not use legacy <ha-list-item>");
+    });
   });
 
   describe("2. Event Bubbling & Single-Dispatch Simulation", () => {

@@ -1,10 +1,10 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.9";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
 
 /**
  * MultiPropertyCard
@@ -187,7 +187,7 @@ class MultiPropertyCard extends HAControlThresholdBase {
                 <div class="info-container">
                   ${showLabel ? html`
                     <div class="label" style="${labelStyle}">
-                      ${entConf.name || stateObj?.attributes?.friendly_name || entityId || ''}
+                      ${entConf.name || this._getEntityName(stateObj, entityId) || ''}
                     </div>
                   ` : ''}
                   ${showValue ? html`

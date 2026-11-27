@@ -1,10 +1,10 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.9";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.1";
+const VERSION = "1.0.3";
 
 /**
  * ProgressBarFeature
@@ -61,8 +61,8 @@ class ProgressBarFeature extends HAControlThresholdBase {
     const max = parseFloat(this.config.max ?? 100);
     const range = Math.max(0.001, max - min);
 
-    let percent = isNaN(numVal) ? 0 : Math.min(100, Math.max(0, ((numVal - min) / range) * 100));
-    if (this.config.reverse || this.config.reverse_bar) {
+    let percent = (isUnavailable || isNaN(numVal)) ? 0 : Math.min(100, Math.max(0, ((numVal - min) / range) * 100));
+    if (!isUnavailable && !isNaN(numVal) && (this.config.reverse || this.config.reverse_bar)) {
       percent = 100 - percent;
     }
 
@@ -72,21 +72,25 @@ class ProgressBarFeature extends HAControlThresholdBase {
     const finalAnim = matchAnim || this.config.animation || '';
 
     const icon = this.config.icon || stateObj.attributes?.icon || 'mdi:progress-clock';
-    const name = this.config.name ?? this.config.label ?? this.config.title ?? stateObj.attributes?.friendly_name ?? '';
+    const name = this.config.name ?? this.config.label ?? this.config.title ?? this._getEntityName(stateObj, '');
     const unit = this.config.unit !== undefined ? this.config.unit : (stateObj.attributes?.unit_of_measurement || '%');
     const showIcon = this.config.show_icon !== false;
     const showLabel = this.config.show_label !== false;
     const showValue = this.config.show_value !== false;
+    const hasHeader = showIcon || showLabel || showValue;
+    const valueOnly = !showIcon && !showLabel && showValue;
 
     return html`
       ${this.renderStyle('progress-bar-feature.css')}
       ${this.renderStyle('shared-animations.css')}
       <div class="progress-bar-feature-container ${isUnavailable ? 'is-unavailable' : ''}" style="color: ${finalColor};">
-        <div class="progress-header">
-          ${showIcon ? html`<ha-icon .icon="${icon}" class="${finalAnim}"></ha-icon>` : ''}
-          ${showLabel ? html`<span class="progress-title">${name}</span>` : ''}
-          ${showValue ? html`<span class="progress-value">${rawState}${unit}</span>` : ''}
-        </div>
+        ${hasHeader ? html`
+          <div class="progress-header ${valueOnly ? 'value-only' : ''}">
+            ${showIcon ? html`<ha-icon .icon="${icon}" class="${finalAnim}"></ha-icon>` : ''}
+            ${showLabel ? html`<span class="progress-title">${name}</span>` : ''}
+            ${showValue ? html`<span class="progress-value">${rawState}${isUnavailable ? '' : unit}</span>` : ''}
+          </div>
+        ` : ''}
         <div class="progress-bar-track">
           <div class="progress-bar-fill" style="width: ${percent}%; background-color: ${finalColor};"></div>
         </div>

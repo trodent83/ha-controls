@@ -4,7 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Deep Bug Fix Pass Across `ha-controls` (`v0.7.1` base framework)**:
+  - **`HAControlBase` (`v0.7.1`)**: Expanded `_getWatchedEntities` domain regex (`calendar`, `cover`, `fan`, `lock`, `camera`, `weather`, etc.), re-rendered on live `hass.language` changes in `shouldUpdate()`, and guarded `_loadTranslations(lang)` against non-string/undefined locales.
+  - **`FitGridLayout` (`v1.1.20`)**: Overrode `shouldUpdate() { return true; }` so `hass` updates always propagate to child cards and popups.
+  - **`TaskListCard` (`v1.0.38`)**: Removed duplicate static import of `task-delay-card.js?v=1.0.36` (already loaded by `task-list-card-loader.js`) and added `customElements.get("task-delay-card")` guard.
+  - **`VacuumSelectCardEditor` (`v1.0.30`)**: Added missing `_fireConfigChanged()` helper used by Clean/Reset actions.
+  - **`LightControlCard` (`v1.0.5`)**: Migrated color temperature slider from removed `mireds`/`color_temp` APIs to `min_color_temp_kelvin`/`max_color_temp_kelvin`/`color_temp_kelvin`, expanded `supportsBrightness`/`supportsColor`, and guarded unavailable `_toggleState` clicks.
+  - **Calendar All-Day Timezone & Exclusive-End Fixes (`CalendarEventModel`, `CalendarGridCard` `v0.4.61`, `CalendarListCard` `v1.0.30`)**: Parsed `YYYY-MM-DD` dates in local time, used local date keys instead of UTC `.toISOString().split('T')[0]`, and subtracted 1 day from exclusive all-day `end` dates.
+  - **`StateValueFeature` / `ProgressBarFeature` / `MultiStateCard` (`v0.1.43`) / `VGNDepartureCard` (`v1.8.6`)**: Read static `animation` config on `state-value-feature`, prevented inverted 100% / `"unavailable%"` rendering on `progress-bar-feature`, kept entity-less `multi-state-card` buttons enabled when `dim_unavailable` is true, and fetched initial departures when `hass` arrives after `connectedCallback`.
+- **Home Assistant 2026.11 (`20261028.8` Frontend) Compatibility Upgrade**:
+  - **Base Framework (`ha-control-base.js` & `ha-control-threshold-base.js` v0.7.0)**: Added `_getEntityName(stateObj, fallbackId)` using `hass.formatEntityName()` with safe fallback to `friendly_name`/`entity_id` across all 12 consuming cards/features/editors; updated all 55 base class imports across `ha-controls` to `?v=0.7.0`.
+  - **Removed `<ha-formfield>`**: Replaced all 32 `<ha-formfield>` wrappers across `calendar-grid-card-editor`, `calendar-list-card-editor`, `navigation-bar-card-editor`, `task-list-card-editor`, and `vacuum-map-card-editor` with native `<ha-switch>` slot labels.
+  - **Removed `<ha-textfield>` & `<mwc-list-item>`**: Replaced all 14 `<ha-textfield>` elements with `<ha-input>` and migrated 3 `<ha-select>` dropdowns from `<mwc-list-item>` to declarative `.options` in `vgn-departure-card-editor.js` (`v1.8.5`).
+  - **Migrated `<ha-select>` from `<ha-list-item>` to `.options`**: Replaced all `<ha-list-item>` children and legacy MWC menu attributes across `calendar-list-card-editor`, `attribute-value-feature-editor`, `icon-card-feature-editor`, `state-value-feature-editor`, `task-list-card-editor`, and `vacuum-map-card-editor` with declarative `.options` and `@selected` handlers.
+  - **Migrated `<ha-button>` & CSS Tokens**: Updated all editor `<ha-button>` instances from legacy `raised`/`outlined`/`class="warning"`/`--mdc-theme-primary` to Web Awesome `appearance="filled|outlined"` and `variant="danger|brand"`; replaced `--paper-font-body1_-_font-family` in `task-delay-card.css` with `--ha-font-family-body`.
+  - **Loader Version Bumps**: Incremented patch `VERSION` across all 16 card loaders (`calendar-grid-card` `0.4.60`, `calendar-list-card` `1.0.29`, `feature-renderer-card` `0.1.39`, `fit-grid-layout` `1.1.19`, `light-control-card` `1.0.4`, `multi-property-card` `1.0.45`, `multi-state-card` `0.1.41`, `navigation-bar-card` `1.0.9`, `radiator-control-card` `1.0.20`, `room-status-card` `1.0.51`, `task-list-card` `1.0.37`, `universal-select-card` `1.0.39`, `vacuum-map-card` `1.3.21`, `vacuum-select-card` `1.0.29`, `vgn-departure-card` `1.8.5`, `weather-grid-card` `1.2.1`).
+
 ### Added
+- **Multi State Card (`custom:multi-state-card` v0.1.42 & `multi-state-card-loader.js`)**:
+  - Added card-level and per-entity `dim_unavailable` boolean option (default `true`) so dashboards can disable grayscale dimming on `unavailable` entities and rely purely on state colors (exposed in `multi-state-card-editor.js`).
+- **Progress Bar Feature (`custom:progress-bar-feature` v1.0.2 & `feature-renderer-card-loader.js` v0.1.40)**:
+  - Omitted `.progress-header` completely when `show_icon`, `show_label`, and `show_value` are all `false` for compact bar-only layouts, and added centered styling for value-only headers.
 - **VGN Departure Card (`custom:vgn-departure-card` v1.8.4 & `vgn-departure-card-loader.js`)**:
   - **Removed Non-Existent Service Call**: Completely removed `callService("calendar", "delete_event")` which does not exist in Home Assistant core. Pure client-side deduplication in `_processCalendarWatches` seamlessly deduplicates departures by departure minute and destination without error popups.
   - Bumped version in `vgn-departure-card.js`, `vgn-departure-card-editor.js`, and `vgn-departure-card-loader.js` to `1.8.4`.

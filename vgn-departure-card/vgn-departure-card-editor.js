@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.6';
 
 /**
  * VGNDepartureCardEditor
@@ -163,18 +163,18 @@ class VGNDepartureCardEditor extends HAControlBase {
             Haltestelle / Titel
           </div>
 
-          <ha-textfield
+          <ha-input
             label="Anzeigename der Karte / Haltestelle"
             .value="${this.config.stop_name || ''}"
             @change="${e => this._valueChanged('stop_name', e.target.value)}"
-          ></ha-textfield>
+          ></ha-input>
 
-          <ha-textfield
+          <ha-input
             label="Haltestellen-DHID (optional bei Kalendernutzung)"
             .value="${this.config.stop_dhid || ''}"
             @change="${e => this._valueChanged('stop_dhid', e.target.value)}"
-            helper="Globale Haltestellennummer im Format de:XXXXX:XXXXX"
-          ></ha-textfield>
+            hint="Globale Haltestellennummer im Format de:XXXXX:XXXXX"
+          ></ha-input>
         </div>
 
         <!-- Time Window -->
@@ -185,22 +185,22 @@ class VGNDepartureCardEditor extends HAControlBase {
           </div>
 
           <div class="vgn-editor-row">
-            <ha-textfield
+            <ha-input
               label="Von (HH:MM)"
               .value="${this.config.time_from || '06:00'}"
               @change="${e => this._valueChanged('time_from', e.target.value)}"
               pattern="[0-2][0-9]:[0-5][0-9]"
-            ></ha-textfield>
+            ></ha-input>
 
-            <ha-textfield
+            <ha-input
               label="Bis (HH:MM)"
               .value="${this.config.time_to || '08:30'}"
               @change="${e => this._valueChanged('time_to', e.target.value)}"
               pattern="[0-2][0-9]:[0-5][0-9]"
-            ></ha-textfield>
+            ></ha-input>
           </div>
 
-          <ha-textfield
+          <ha-input
             label="Gleitendes Fenster in Stunden (z.B. 3, optional)"
             type="number"
             min="0"
@@ -208,45 +208,45 @@ class VGNDepartureCardEditor extends HAControlBase {
             step="0.5"
             .value="${this.config.rolling_hours || ''}"
             @change="${e => this._valueChanged('rolling_hours', parseFloat(e.target.value) || 0)}"
-            helper="Zeigt z.B. Abfahrten der nächsten 3 Std. ab Jetzt (überschreibt Von/Bis)"
-          ></ha-textfield>
+            hint="Zeigt z.B. Abfahrten der nächsten 3 Std. ab Jetzt (überschreibt Von/Bis)"
+          ></ha-input>
 
-          <ha-textfield
+          <ha-input
             label="Wochentage (z.B. tue, wed, thu, fri)"
             .value="${Array.isArray(this.config.days) ? this.config.days.join(', ') : (this.config.days || '')}"
             @change="${e => this._valueChanged('days', e.target.value.split(',').map(s => s.trim()).filter(Boolean))}"
-            helper="Kommaseparierte Tage: mon, tue, wed, thu, fri, sat, sun"
-          ></ha-textfield>
+            hint="Kommaseparierte Tage: mon, tue, wed, thu, fri, sat, sun"
+          ></ha-input>
 
           <div class="vgn-editor-row">
-            <ha-textfield
+            <ha-input
               label="Abfrageintervall (Sekunden)"
               type="number"
               min="10"
               max="600"
               .value="${String(this.config.poll_interval || 60)}"
               @change="${e => this._valueChanged('poll_interval', parseInt(e.target.value) || 60)}"
-            ></ha-textfield>
+            ></ha-input>
 
-            <ha-textfield
+            <ha-input
               label="Live-Echtzeit-Fenster (Minuten)"
               type="number"
               min="5"
               max="60"
               .value="${String(this.config.near_poll_window_min !== undefined ? this.config.near_poll_window_min : 25)}"
               @change="${e => this._valueChanged('near_poll_window_min', parseInt(e.target.value) || 25)}"
-              helper="Echtzeitprüfung kurz vor Abfahrt (z.B. 25 min)"
-            ></ha-textfield>
+              hint="Echtzeitprüfung kurz vor Abfahrt (z.B. 25 min)"
+            ></ha-input>
 
-            <ha-textfield
+            <ha-input
               label="Max. Abfahrten (z.B. 10)"
               type="number"
               min="1"
               max="30"
               .value="${String(this.config.max_departures || 10)}"
               @change="${e => this._valueChanged('max_departures', parseInt(e.target.value) || 10)}"
-              helper="Maximale Anzahl angezeigter Abfahrtszeilen"
-            ></ha-textfield>
+              hint="Maximale Anzahl angezeigter Abfahrtszeilen"
+            ></ha-input>
           </div>
         </div>
 
@@ -270,80 +270,95 @@ class VGNDepartureCardEditor extends HAControlBase {
               </div>
 
               <div class="vgn-editor-row">
-                <ha-textfield
+                <ha-input
                   label="Liniennummer (z.B. 486, RE30, S1, U2)"
                   .value="${watch.line || ''}"
                   @change="${e => this._watchChanged(idx, 'line', e.target.value)}"
-                ></ha-textfield>
+                ></ha-input>
 
-                <ha-textfield
+                <ha-input
                   label="Richtung (Teilname)"
                   .value="${watch.direction || ''}"
                   @change="${e => this._watchChanged(idx, 'direction', e.target.value)}"
-                ></ha-textfield>
+                ></ha-input>
               </div>
 
               <div class="vgn-editor-row">
                 <ha-select
                   label="Verkehrsmittel"
                   .value="${watch.mode || 'all'}"
-                  @selected="${e => this._watchChanged(idx, 'mode', e.detail?.value ?? e.target?.value)}"
-                >
-                  <mwc-list-item value="all">Alle / Auto</mwc-list-item>
-                  <mwc-list-item value="bus">Bus (mdi:bus)</mwc-list-item>
-                  <mwc-list-item value="tram">Tram (mdi:tram)</mwc-list-item>
-                  <mwc-list-item value="ubahn">U-Bahn (mdi:subway)</mwc-list-item>
-                  <mwc-list-item value="sbahn">S-Bahn (mdi:train-variant)</mwc-list-item>
-                  <mwc-list-item value="train">Regionalzug (mdi:train)</mwc-list-item>
-                </ha-select>
+                  .options=${[
+                    { value: "all", label: "Alle / Auto" },
+                    { value: "bus", label: "Bus (mdi:bus)" },
+                    { value: "tram", label: "Tram (mdi:tram)" },
+                    { value: "ubahn", label: "U-Bahn (mdi:subway)" },
+                    { value: "sbahn", label: "S-Bahn (mdi:train-variant)" },
+                    { value: "train", label: "Regionalzug (mdi:train)" }
+                  ]}
+                  @selected="${e => {
+                    const val = e.detail?.value ?? e.target?.value;
+                    if (val !== undefined && val !== (watch.mode || 'all')) {
+                      this._watchChanged(idx, 'mode', val);
+                    }
+                  }}"
+                  @closed="${e => e.stopPropagation()}"
+                ></ha-select>
 
-                <ha-textfield
+                <ha-input
                   label="Icon (optional, z.B. mdi:train)"
                   .value="${watch.icon || ''}"
                   @change="${e => this._watchChanged(idx, 'icon', e.target.value)}"
-                ></ha-textfield>
+                ></ha-input>
               </div>
 
-              <ha-textfield
+              <ha-input
                 label="Haltestelle DHID (optional)"
                 .value="${watch.stop_dhid || ''}"
                 @change="${e => this._watchChanged(idx, 'stop_dhid', e.target.value)}"
-                helper="Optionale abweichende Haltestelle für diese Linie (z.B. de:09371:18002)"
-              ></ha-textfield>
+                hint="Optionale abweichende Haltestelle für diese Linie (z.B. de:09371:18002)"
+              ></ha-input>
 
               <ha-select
                 label="input_number Helfer (optional)"
                 .value="${watch.helper || ''}"
-                @selected="${e => this._watchChanged(idx, 'helper', e.detail?.value ?? e.target?.value)}"
+                .options=${[
+                  { value: "", label: "— kein Helfer —" },
+                  ...inputNumbers.map(id => ({ value: id, label: id }))
+                ]}
+                @selected="${e => {
+                  const val = e.detail?.value ?? e.target?.value;
+                  if (val !== undefined && val !== (watch.helper || '')) {
+                    this._watchChanged(idx, 'helper', val);
+                  }
+                }}"
                 @closed="${e => e.stopPropagation()}"
-              >
-                <mwc-list-item value="">— kein Helfer —</mwc-list-item>
-                ${inputNumbers.map(id => html`
-                  <mwc-list-item value="${id}">${id}</mwc-list-item>
-                `)}
-              </ha-select>
+              ></ha-select>
 
               <ha-select
                 label="Sprachwarnungs-Schalter (input_boolean, optional)"
                 .value="${watch.alerts_enabled_switch || ''}"
-                @selected="${e => this._watchChanged(idx, 'alerts_enabled_switch', e.detail?.value ?? e.target?.value)}"
+                .options=${[
+                  { value: "", label: "— kein Schalter —" },
+                  ...inputBooleans.map(id => ({ value: id, label: id }))
+                ]}
+                @selected="${e => {
+                  const val = e.detail?.value ?? e.target?.value;
+                  if (val !== undefined && val !== (watch.alerts_enabled_switch || '')) {
+                    this._watchChanged(idx, 'alerts_enabled_switch', val);
+                  }
+                }}"
                 @closed="${e => e.stopPropagation()}"
-              >
-                <mwc-list-item value="">— kein Schalter —</mwc-list-item>
-                ${inputBooleans.map(id => html`
-                  <mwc-list-item value="${id}">${id}</mwc-list-item>
-                `)}
-              </ha-select>
+              ></ha-select>
 
-              <ha-textfield
+              <ha-input
                 label="Alarm-Schwelle (Minuten)"
                 type="number"
                 min="1"
                 max="120"
                 .value="${String(watch.alert_minutes ?? 10)}"
                 @change="${e => this._watchChanged(idx, 'alert_minutes', parseInt(e.target.value) || 10)}"
-                helper="Karte leuchtet auf wenn weniger als X Minuten"
-              ></ha-textfield>
+                hint="Karte leuchtet auf wenn weniger als X Minuten"
+              ></ha-input>
             </div>
           `)}
 

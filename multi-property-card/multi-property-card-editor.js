@@ -1,4 +1,4 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.9";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -439,7 +439,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
           const entityId = typeof ent === 'string' ? ent : ent.entity;
           const stateObj = entityId && this.hass ? this.hass.states[entityId] : null;
 
-          const hassFriendlyName = stateObj?.attributes?.friendly_name || entityId;
+          const hassFriendlyName = this._getEntityName(stateObj, entityId);
           const entityLabel = ent.name || hassFriendlyName || this._localize('entity_num', { num: idx + 1 }) || `Entity ${idx + 1}`;
 
           const combinedData = {
@@ -673,7 +673,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
           </div>
 
           <div class="add-button-container">
-            <ha-button raised @click=${this._addEntity}>
+            <ha-button appearance="filled" @click=${this._addEntity}>
               <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
               ${this._localize('add_entity')}
             </ha-button>
@@ -682,11 +682,11 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
       `}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

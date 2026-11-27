@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
 import "../feature-renderer-card/feature-renderer-card.js?v=0.1.9";
 
@@ -107,7 +107,13 @@ class CalendarDayPopupCard extends HAControlBase {
   }
 
   _getFetchRange() {
-    const start = this.config.start_date ? new Date(this.config.start_date) : new Date();
+    let start;
+    if (typeof this.config.start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(this.config.start_date)) {
+      const [y, m, d] = this.config.start_date.split('-').map(Number);
+      start = new Date(y, m - 1, d);
+    } else {
+      start = this.config.start_date ? new Date(this.config.start_date) : new Date();
+    }
     start.setHours(0, 0, 0, 0);
 
     const maxDays = this.config.max_days !== undefined && this.config.max_days !== null && this.config.max_days !== '' ? parseInt(this.config.max_days) : 1;
@@ -311,7 +317,7 @@ class CalendarDayPopupCard extends HAControlBase {
         return html`
               <div class="event-source" style=${style}>
                 <ha-icon icon="${entity.attributes.icon || 'mdi:calendar'}"></ha-icon>
-                <span>${entity.attributes.friendly_name || event.entity_id}</span>
+                <span>${this._getEntityName(entity, event.entity_id)}</span>
               </div>`;
       })() : ''}
           
@@ -466,7 +472,7 @@ class CalendarDayPopupCard extends HAControlBase {
     const color = (typeof entityConf === 'object' && entityConf.color) ? entityConf.color : 'var(--primary-color)';
     const calendarName = (typeof entityConf === 'object' && entityConf.name)
       ? entityConf.name
-      : (this.hass.states[event.entity_id]?.attributes?.friendly_name || event.entity_id);
+      : this._getEntityName(this.hass.states[event.entity_id], event.entity_id);
 
     const lang = this.hass.language || 'en';
 

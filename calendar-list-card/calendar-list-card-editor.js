@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.9";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.28";
+const VERSION = "1.0.29";
 
 /**
  * CalendarListCardEditor
@@ -411,20 +411,16 @@ class CalendarListCardEditor extends HAControlBase {
                 @input="${(e) => this._valueChanged(e)}"
               ></ha-input>
               <div class="switches-grid">
-                <ha-formfield label="${this._localize('show_refresh_button') || 'Show refresh button'}">
-                  <ha-switch
-                    .checked="${this._config.show_refresh_button === true}"
-                    .configValue="${'show_refresh_button'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_finished_events') || 'Show finished events'}">
-                  <ha-switch
-                    .checked="${this._config.show_finished_events !== false}"
-                    .configValue="${'show_finished_events'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
+                <ha-switch
+                  .checked="${this._config.show_refresh_button === true}"
+                  .configValue="${'show_refresh_button'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_refresh_button') || 'Show refresh button'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_finished_events !== false}"
+                  .configValue="${'show_finished_events'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_finished_events') || 'Show finished events'}</ha-switch>
               </div>
           </div>
         </div>
@@ -462,12 +458,10 @@ class CalendarListCardEditor extends HAControlBase {
                           .value="${filter.pattern || ''}"
                           @input="${(e) => this._filterChanged(e, index, filterIndex, 'pattern')}"
                         ></ha-input>
-                        <ha-formfield label="${this._localize('case_sensitive') || 'Case Sensitive'}">
-                          <ha-switch
-                            .checked="${filter.case_sensitive !== false}"
-                            @change="${(e) => this._filterChanged(e, index, filterIndex, 'case_sensitive')}"
-                          ></ha-switch>
-                        </ha-formfield>
+                        <ha-switch
+                          .checked="${filter.case_sensitive !== false}"
+                          @change="${(e) => this._filterChanged(e, index, filterIndex, 'case_sensitive')}"
+                        >${this._localize('case_sensitive') || 'Case Sensitive'}</ha-switch>
                         <ha-icon-button
                           @click="${() => this._removeFilter(index, filterIndex)}"
                         ><ha-icon icon="mdi:delete-outline"></ha-icon></ha-icon-button>
@@ -478,7 +472,7 @@ class CalendarListCardEditor extends HAControlBase {
                 </div>
               `})}
               <div class="add-button">
-                <ha-button raised @click="${() => this._addEntity()}">
+                <ha-button appearance="filled" @click="${() => this._addEntity()}">
                   <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
                   ${this._localize('add_entity') || 'Add Entity'}
                 </ha-button>
@@ -530,23 +524,22 @@ class CalendarListCardEditor extends HAControlBase {
                   label="${this._localize('operator') || 'Operator'}"
                   class="operator"
                   .value="${rule.operator || '<='}"
-                  @closed="${(e) => {
-          e.stopPropagation();
-          const target = e.target;
-          if (target.value !== undefined && target.value !== rule.operator) {
-            this._dueDateColorChanged({ target }, index, 'operator');
+                  .options=${[
+          { value: "=", label: "=" },
+          { value: "<>", label: "<>" },
+          { value: "<", label: "<" },
+          { value: "<=", label: "<=" },
+          { value: ">", label: ">" },
+          { value: ">=", label: ">=" }
+        ]}
+                  @selected="${(e) => {
+          const val = e.detail?.value ?? e.target?.value;
+          if (val !== undefined && val !== rule.operator) {
+            this._dueDateColorChanged({ target: { value: val } }, index, 'operator');
           }
         }}"
-                  fixedMenuPosition
-                  naturalMenuWidth
-                >
-                  <ha-list-item value="=">=</ha-list-item>
-                  <ha-list-item value="<>">&lt;&gt;</ha-list-item>
-                  <ha-list-item value="<">&lt;</ha-list-item>
-                  <ha-list-item value="<=">&lt;=</ha-list-item>
-                  <ha-list-item value=">">&gt;</ha-list-item>
-                  <ha-list-item value=">=">&gt;=</ha-list-item>
-                </ha-select>
+                  @closed="${(e) => e.stopPropagation()}"
+                ></ha-select>
                 <ha-input
                   label="${this._localize('days') || 'Days'}"
                   type="number"
@@ -566,7 +559,7 @@ class CalendarListCardEditor extends HAControlBase {
               </div>
             `)}
             <div class="add-button">
-              <ha-button raised @click="${() => this._addDueDateColor()}">
+              <ha-button appearance="filled" @click="${() => this._addDueDateColor()}">
                 <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
                 ${this._localize('add_rule') || 'Add Rule'}
               </ha-button>
@@ -581,48 +574,36 @@ class CalendarListCardEditor extends HAControlBase {
           <ha-expansion-panel header="${this._localize('appearance') || 'Appearance'}" outlined expanded class="panel">
             <div class="options">
               <div class="switches-grid">
-                <ha-formfield label="${this._localize('show_color_badges') || 'Show category color badges'}">
-                  <ha-switch
-                    .checked="${this._config.show_color_badges !== false}"
-                    .configValue="${'show_color_badges'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_grouping_headers') || 'Show date grouping headers'}">
-                  <ha-switch
-                    .checked="${this._config.show_grouping_headers !== false}"
-                    .configValue="${'show_grouping_headers'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_due_date') || 'Show event date'}">
-                  <ha-switch
-                    .checked="${this._config.show_due_date !== false}"
-                    .configValue="${'show_due_date'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_description') || 'Show description'}">
-                  <ha-switch
-                    .checked="${this._config.show_description === true}"
-                    .configValue="${'show_description'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_due_in_days') || 'Show relative days'}">
-                  <ha-switch
-                    .checked="${this._config.show_due_in_days !== false}"
-                    .configValue="${'show_due_in_days'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_source') || 'Show source calendar'}">
-                  <ha-switch
-                    .checked="${this._config.show_source === true}"
-                    .configValue="${'show_source'}"
-                    @change="${(e) => this._valueChanged(e)}"
-                  ></ha-switch>
-                </ha-formfield>
+                <ha-switch
+                  .checked="${this._config.show_color_badges !== false}"
+                  .configValue="${'show_color_badges'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_color_badges') || 'Show category color badges'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_grouping_headers !== false}"
+                  .configValue="${'show_grouping_headers'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_grouping_headers') || 'Show date grouping headers'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_due_date !== false}"
+                  .configValue="${'show_due_date'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_due_date') || 'Show event date'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_description === true}"
+                  .configValue="${'show_description'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_description') || 'Show description'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_due_in_days !== false}"
+                  .configValue="${'show_due_in_days'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_due_in_days') || 'Show relative days'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_source === true}"
+                  .configValue="${'show_source'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >${this._localize('show_source') || 'Show source calendar'}</ha-switch>
               </div>
               <ha-input
                 label="${this._localize('default_color') || 'Default Color'}"
@@ -652,21 +633,20 @@ class CalendarListCardEditor extends HAControlBase {
                 label="${this._localize('separator_mode') || 'Separator Mode'}"
                 .value="${this._config.separator_mode || 'day'}"
                 .configValue="${'separator_mode'}"
-                @closed="${(e) => {
-          e.stopPropagation();
-          const target = e.target;
-          if (target.value !== undefined && target.value !== this._config.separator_mode) {
-            this._valueChanged({ target: { configValue: 'separator_mode', value: target.value } });
+                .options=${[
+          { value: "day", label: this._localize('separator_mode_day') || 'Day Boundary' },
+          { value: "week", label: this._localize('separator_mode_week') || 'Week Boundary' },
+          { value: "month", label: this._localize('separator_mode_month') || 'Month Boundary' }
+        ]}
+                @selected="${(e) => {
+          const val = e.detail?.value ?? e.target?.value;
+          if (val !== undefined && val !== this._config.separator_mode) {
+            this._valueChanged({ target: { configValue: 'separator_mode', value: val } });
           }
         }}"
-                fixedMenuPosition
-                naturalMenuWidth
+                @closed="${(e) => e.stopPropagation()}"
                 style="width: 100%; display: block; margin-top: 8px;"
-              >
-                <ha-list-item value="day">${this._localize('separator_mode_day') || 'Day Boundary'}</ha-list-item>
-                <ha-list-item value="week">${this._localize('separator_mode_week') || 'Week Boundary'}</ha-list-item>
-                <ha-list-item value="month">${this._localize('separator_mode_month') || 'Month Boundary'}</ha-list-item>
-              </ha-select>
+              ></ha-select>
               <ha-input
                 label="${this._localize('source_color') || 'Source Color'}"
                 .value="${this._config.source_color || ''}"
@@ -679,11 +659,11 @@ class CalendarListCardEditor extends HAControlBase {
       ` : ''}
 
       <div class="editor-actions">
-        <ha-button @click=${() => this._cleanConfig()} outlined>
+        <ha-button @click=${() => this._cleanConfig()} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${() => this._resetConfig()} outlined class="warning">
+        <ha-button @click=${() => this._resetConfig()} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>

@@ -36,7 +36,7 @@
   gap: 10px;
 }
 
-ha-textfield,
+ha-input,
 ha-select {
   display: block;
   width: 100%;

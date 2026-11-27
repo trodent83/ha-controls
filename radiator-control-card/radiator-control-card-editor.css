@@ -20,7 +20,3 @@ ha-form {
   border-top: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1));
   padding-top: 16px;
 }
-
-ha-button.warning {
-  --mdc-theme-primary: var(--error-color, #ff5252);
-}

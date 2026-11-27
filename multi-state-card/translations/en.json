@@ -3,6 +3,7 @@
   "global_settings": "Global Settings",
   "features": "Features",
   "show_unavailable": "Show Unavailable",
+  "dim_unavailable": "Dim Unavailable Entities",
   "layout": "Layout",
   "horizontal": "Horizontal",
   "vertical": "Vertical",
