@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.38';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
 
 /**
  * TaskListCardEditor
@@ -381,6 +381,7 @@ class TaskListCardEditor extends HAControlBase {
       });
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -711,4 +712,6 @@ class TaskListCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("task-list-card-editor", TaskListCardEditor);
+if (!customElements.get("task-list-card-editor")) {
+  customElements.define("task-list-card-editor", TaskListCardEditor);
+}

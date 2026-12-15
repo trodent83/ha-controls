@@ -14,5 +14,8 @@
   "name": "Card Title",
   "unrecognized_settings": "Unrecognized settings: {keys}",
   "clean_settings_desc": "Clean up unrecognized options below.",
-  "dehumidifier_runtime_label": "Dehumidifier Run Time"
+  "dehumidifier_runtime_label": "Dehumidifier Run Time",
+  "door_open": "Door Open",
+  "clean": "Clean Config",
+  "reset": "Reset"
 }

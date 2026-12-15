@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -47,7 +47,10 @@ class VacuumMapCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The vacuum-map-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("vacuum-map-card-editor")) {
+      await import(`./vacuum-map-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("vacuum-map-card-editor");
   }
 
@@ -142,6 +145,7 @@ class VacuumMapCard extends HAControlBase {
     const selectionColor = this.config.selection_color || 'var(--primary-color)';
     const selectionForeground = this.config.selection_foreground || 'white';
     const cleaningBlinkColor = this.config.mark_animation_background || '#4CAF50';
+    const cleaningForeground = this.config.mark_animation_foreground || 'inherit';
 
     const containerClass = `container ${isReadonly ? 'readonly' : ''} ${isEditMode ? 'edit-mode' : ''}`;
 
@@ -151,11 +155,13 @@ class VacuumMapCard extends HAControlBase {
           style="--map-height: ${mapHeight}; 
                   --selection-color: ${selectionColor}; 
                   --selection-foreground: ${selectionForeground};
-                  --cleaning-blink-color: ${cleaningBlinkColor};">
+                  --cleaning-blink-color: ${cleaningBlinkColor};
+                  --cleaning-foreground: ${cleaningForeground};">
         
         <div class="map-container">
           ${rooms.map(room => {
-      const isSelected = selectedRooms.includes(room.id);
+      const selectedIdx = selectedRooms.indexOf(room.id);
+      const isSelected = selectedIdx !== -1;
       const customConfig = this.config.rooms?.[room.id] || {};
 
       const x = customConfig.x !== undefined ? customConfig.x : 0;
@@ -183,9 +189,10 @@ class VacuumMapCard extends HAControlBase {
               <div class="room-block ${isSelected ? 'selected' : ''} ${activeCleaningClass}" 
                    data-room-id="${room.id}"
                    style="${posStyle}"
-                   @mousedown="${(e) => this._handleMouseDown(e, room.id)}"
-                   @touchstart="${(e) => this._handleMouseDown(e, room.id)}"
+                   @mousedown="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
+                   @touchstart="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
                    @click="${(e) => this._handleRoomClick(e, room.id, selectedRooms, cleanSequence, isReadonly, isEditMode)}">
+                ${isSelected ? html`<span class="queue-order">${selectedIdx + 1}</span>` : ''}
                 <ha-icon 
                   class="${animationClass}" 
                   style="${this.config.show_names === false ? 'margin-bottom: 0px;' : ''}"
@@ -211,8 +218,8 @@ class VacuumMapCard extends HAControlBase {
                   <div class="room-block extra-shape ${isSelected ? 'selected' : ''} ${activeCleaningClass}"
                        data-room-id="${room.id}"
                        style="${shapePosStyle}"
-                       @mousedown="${(e) => this._handleMouseDown(e, room.id)}"
-                       @touchstart="${(e) => this._handleMouseDown(e, room.id)}"
+                       @mousedown="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
+                       @touchstart="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
                        @click="${(e) => this._handleRoomClick(e, room.id, selectedRooms, cleanSequence, isReadonly, isEditMode)}">
                   </div>
                 `;
@@ -261,8 +268,8 @@ class VacuumMapCard extends HAControlBase {
     this.dispatchEvent(event);
   }
 
-  _handleMouseDown(e, roomId) {
-    if (!this.config.edit_mode) return;
+  _handleMouseDown(e, roomId, isEditMode) {
+    if (!isEditMode) return;
     if (e.target.closest('.resize-handle') || e.target.closest('.delete-handle')) return;
 
     e.stopPropagation();
@@ -321,8 +328,10 @@ class VacuumMapCard extends HAControlBase {
         if (shape) {
           const sx = shape.x !== undefined ? shape.x : 0;
           const sy = shape.y !== undefined ? shape.y : 0;
-          el.style.left = `${Math.round(sx + deltaXShift)}%`;
-          el.style.top = `${Math.round(sy + deltaYShift)}%`;
+          const sw = shape.w !== undefined ? shape.w : 15;
+          const sh = shape.h !== undefined ? shape.h : 15;
+          el.style.left = `${Math.max(0, Math.min(100 - sw, Math.round(sx + deltaXShift)))}%`;
+          el.style.top = `${Math.max(0, Math.min(100 - sh, Math.round(sy + deltaYShift)))}%`;
         }
       });
     };
@@ -333,13 +342,30 @@ class VacuumMapCard extends HAControlBase {
       window.removeEventListener('touchmove', handleMouseMove);
       window.removeEventListener('touchend', handleMouseUp);
 
+      const deltaXShift = finalX - startX;
+      const deltaYShift = finalY - startY;
+      const shiftedShapes = Array.isArray(customConfig.shapes)
+        ? customConfig.shapes.map((shape) => {
+            const sx = shape.x !== undefined ? shape.x : 0;
+            const sy = shape.y !== undefined ? shape.y : 0;
+            const sw = shape.w !== undefined ? shape.w : 15;
+            const sh = shape.h !== undefined ? shape.h : 15;
+            return {
+              ...shape,
+              x: Math.max(0, Math.min(100 - sw, Math.round(sx + deltaXShift))),
+              y: Math.max(0, Math.min(100 - sh, Math.round(sy + deltaYShift)))
+            };
+          })
+        : undefined;
+
       const event = new CustomEvent("room-layout-changed", {
         detail: {
           roomId: roomId,
           x: finalX,
           y: finalY,
           w: w,
-          h: h
+          h: h,
+          ...(shiftedShapes ? { shapes: shiftedShapes } : {})
         },
         bubbles: true,
         composed: true
@@ -470,7 +496,9 @@ class VacuumMapCard extends HAControlBase {
 }
 
 // Register custom element
-customElements.define("vacuum-map-card", VacuumMapCard);
+if (!customElements.get("vacuum-map-card")) {
+  customElements.define("vacuum-map-card", VacuumMapCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "vacuum-map-card",

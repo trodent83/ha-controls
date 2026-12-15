@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -26,7 +26,10 @@ class LightControlCard extends HAControlBase {
 
   get translationVersion() { return VERSION; }
 
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("light-control-card-editor")) {
+      await import(`./light-control-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("light-control-card-editor");
   }
 
@@ -280,7 +283,9 @@ class LightControlCard extends HAControlBase {
   }
 }
 
-customElements.define("light-control-card", LightControlCard);
+if (!customElements.get("light-control-card")) {
+  customElements.define("light-control-card", LightControlCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

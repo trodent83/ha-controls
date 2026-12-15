@@ -1,10 +1,21 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.0";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.1";
+
+function formatDurationMs(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  const hms = `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  return days > 0 ? `${days}d ${hms}` : hms;
+}
 
 /**
  * TimerCardFeature
@@ -49,7 +60,10 @@ class TimerCardFeature extends HAControlBase {
    * @static
    * @returns {HTMLElement} The timer-card-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("timer-card-feature-editor")) {
+      await import(`./timer-card-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("timer-card-feature-editor");
   }
 
@@ -102,8 +116,34 @@ class TimerCardFeature extends HAControlBase {
    * @private
    */
   _startTimer() {
+    if (!this._visibilityHandler && typeof document !== "undefined") {
+      this._visibilityHandler = () => {
+        if (document.hidden) {
+          this._clearInterval();
+        } else if (this.hass) {
+          const entityId = this.config?.entity || this.stateObj?.entity_id;
+          if (entityId && this.hass.states[entityId]?.state === "active") {
+            this._startTimer();
+            this.requestUpdate();
+          }
+        }
+      };
+      document.addEventListener("visibilitychange", this._visibilityHandler);
+    }
+    if (typeof document !== "undefined" && document.hidden) return;
     if (this._interval) return;
-    this._interval = setInterval(() => this.requestUpdate(), 1000);
+    this._interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        this.requestUpdate();
+      }
+    }, 1000);
+  }
+
+  _clearInterval() {
+    if (this._interval) {
+      clearInterval(this._interval);
+      this._interval = null;
+    }
   }
 
   /**
@@ -112,9 +152,10 @@ class TimerCardFeature extends HAControlBase {
    * @private
    */
   _stopTimer() {
-    if (this._interval) {
-      clearInterval(this._interval);
-      this._interval = null;
+    this._clearInterval();
+    if (this._visibilityHandler && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._visibilityHandler);
+      this._visibilityHandler = null;
     }
   }
 
@@ -169,7 +210,7 @@ class TimerCardFeature extends HAControlBase {
     // Calculate the remaining time dynamically if active
     if (stateObj.state === "active" && stateObj.attributes.finishes_at) {
       const left = Math.max(0, new Date(stateObj.attributes.finishes_at) - Date.now());
-      displayLabel = new Date(left).toISOString().slice(11, 19);
+      displayLabel = formatDurationMs(left);
     } else if (stateObj.state === "idle" && stateObj.attributes.duration) {
       displayLabel = stateObj.attributes.duration;
     } else {
@@ -186,7 +227,9 @@ class TimerCardFeature extends HAControlBase {
   }
 }
 
-customElements.define("timer-card-feature", TimerCardFeature);
+if (!customElements.get("timer-card-feature")) {
+  customElements.define("timer-card-feature", TimerCardFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

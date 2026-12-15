@@ -156,40 +156,62 @@
     pointer-events: none;
 }
 
+/* Queue sequence order badge on selected rooms */
+.room-block .queue-order {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: var(--selection-color, var(--primary-color, #10b981));
+    color: var(--selection-foreground, white);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
 /* ==========================================================================
    GPU OPTIMIZED ANIMATIONS
    will-change properties prevent layout shifts and utilize GPU layers.
    ========================================================================== */
-.bouncing, .spinning, .pulsing, .shaking, .floating, .spin-slow, .flash, .blink, .blinking {
-    will-change: transform;
+.bounce, .bouncing, .spin, .spinning, .pulse, .pulsing, .shake, .shaking, .float, .floating, .spin-slow, .flash, .blink, .blinking {
+    will-change: transform, opacity;
     transform: translateZ(0);
 }
 
-/* Animation triggers */
-.bouncing  { animation: bounce 1s ease infinite; }
+/* Animation triggers (supporting both editor-configured names and legacy aliases) */
+.bounce, .bouncing { animation: bounce 1s ease infinite; }
 .flash, .blink, .blinking { animation: blink 1.5s linear infinite; }
-.spinning  { animation: rotating 2s linear infinite; }
-.pulsing   { animation: pulse 2s infinite; }
-.shaking   { animation: shake 0.4s linear infinite; }
-.floating  { animation: float 3s ease-in-out infinite; }
+.spin, .spinning { animation: rotating 2s linear infinite; }
+.pulse, .pulsing { animation: pulse 2s infinite; }
+.shake, .shaking { animation: shake 0.4s linear infinite; }
+.float, .floating { animation: float 3s ease-in-out infinite; }
 .spin-slow { animation: rotating 8s linear infinite; }
 
-/* Active cleaning blinking room style */
+/* Active cleaning blinking room style (composited opacity only — avoids full background/shadow repaint) */
 .room-block.cleaning {
     opacity: 1.0;
+    background-color: var(--cleaning-blink-color, #4CAF50);
+    color: var(--cleaning-foreground, inherit);
     border: 2.5px solid var(--cleaning-blink-color, #4CAF50) !important;
+    box-shadow: 0 0 12px var(--cleaning-blink-color, #4CAF50);
+    will-change: opacity, transform;
     animation: cleaning-blink 1.5s infinite ease-in-out;
 }
 
-/* Alternate room background color and box shadow glowing glow */
 @keyframes cleaning-blink {
     0%, 100% {
-        background-color: var(--room-color);
-        box-shadow: 0 0 6px var(--room-color);
+        opacity: 1.0;
+        transform: scale(1);
     }
     50% {
-        background-color: var(--cleaning-blink-color, #4CAF50);
-        box-shadow: 0 0 18px var(--cleaning-blink-color, #4CAF50);
+        opacity: 0.65;
+        transform: scale(1.015);
     }
 }
 

@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
 
@@ -44,7 +44,10 @@ class CalendarGridCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The calendar-grid-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("calendar-grid-card-editor")) {
+      await import(`./calendar-grid-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("calendar-grid-card-editor");
   }
 
@@ -1016,7 +1019,9 @@ class CalendarGridCard extends HAControlBase {
   }
 }
 
-customElements.define("calendar-grid-card", CalendarGridCard);
+if (!customElements.get("calendar-grid-card")) {
+  customElements.define("calendar-grid-card", CalendarGridCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "calendar-grid-card",

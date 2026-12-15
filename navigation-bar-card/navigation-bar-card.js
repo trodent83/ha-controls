@@ -1,10 +1,10 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.9';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.11';
 
 /**
  * NavigationBarCard
@@ -29,6 +29,15 @@ class NavigationBarCard extends HAControlThresholdBase {
     this._lastFetchedStates = {};
     this._debounceTimer = null;
     this._isUpdatingCounts = false;
+    this._onLocationChanged = () => this.requestUpdate();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (typeof window !== "undefined") {
+      window.addEventListener("location-changed", this._onLocationChanged);
+      window.addEventListener("popstate", this._onLocationChanged);
+    }
   }
 
   disconnectedCallback() {
@@ -37,9 +46,16 @@ class NavigationBarCard extends HAControlThresholdBase {
       clearTimeout(this._debounceTimer);
       this._debounceTimer = null;
     }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("location-changed", this._onLocationChanged);
+      window.removeEventListener("popstate", this._onLocationChanged);
+    }
   }
 
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("navigation-bar-card-editor")) {
+      await import(`./navigation-bar-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("navigation-bar-card-editor");
   }
 
@@ -123,13 +139,15 @@ class NavigationBarCard extends HAControlThresholdBase {
 
     const items = this.config.items || [];
 
-    // Synchronous pre-check: skip the async work entirely if no entity timestamps have changed
-    const anyChanged = items.some((item) => {
+    // Synchronous pre-check: skip async work entirely unless a todo/calendar counter entity changed
+    const anyChanged = items.some((item, idx) => {
       if (!item.show_counter || !item.entity) return false;
+      if (!item.entity.startsWith("todo.") && !item.entity.startsWith("calendar.")) return false;
       const stateObj = this.hass.states[item.entity];
       if (!stateObj) return false;
       if (["unavailable", "unknown"].includes(stateObj.state)) return false;
-      return this._lastFetchedStates[item.entity] !== stateObj.last_updated;
+      const cacheKey = `${idx}:${item.entity}`;
+      return this._lastFetchedStates[cacheKey] !== stateObj.last_updated;
     });
     if (!anyChanged) return;
 
@@ -143,6 +161,7 @@ class NavigationBarCard extends HAControlThresholdBase {
         if (!item.show_counter || !item.entity) continue;
 
         const entityId = item.entity;
+        const cacheKey = `${idx}:${entityId}`;
         const stateObj = this.hass.states[entityId];
         if (!stateObj) continue;
 
@@ -152,7 +171,7 @@ class NavigationBarCard extends HAControlThresholdBase {
         }
 
         const lastUpdated = stateObj.last_updated;
-        if (this._lastFetchedStates[entityId] === lastUpdated) {
+        if (this._lastFetchedStates[cacheKey] === lastUpdated) {
           continue;
         }
 
@@ -217,7 +236,7 @@ class NavigationBarCard extends HAControlThresholdBase {
               }
 
               newCounts[idx] = tasks.length;
-              this._lastFetchedStates[entityId] = lastUpdated;
+              this._lastFetchedStates[cacheKey] = lastUpdated;
               needsUpdate = true;
             }
           } catch (e) {
@@ -259,7 +278,9 @@ class NavigationBarCard extends HAControlThresholdBase {
               if (!showFinished) {
                 const now = new Date();
                 filteredEvents = filteredEvents.filter(e => {
-                  const endDt = e.end?.dateTime ? new Date(e.end.dateTime) : (e.end?.date ? new Date(e.end.date) : null);
+                  const endDt = e.end?.dateTime
+                    ? new Date(e.end.dateTime)
+                    : (e.end?.date ? new Date(`${e.end.date}T23:59:59`) : null);
                   return endDt && endDt >= now;
                 });
               }
@@ -270,7 +291,7 @@ class NavigationBarCard extends HAControlThresholdBase {
               }
 
               newCounts[idx] = filteredEvents.length;
-              this._lastFetchedStates[entityId] = lastUpdated;
+              this._lastFetchedStates[cacheKey] = lastUpdated;
               needsUpdate = true;
             }
           } catch (e) {
@@ -333,8 +354,9 @@ class NavigationBarCard extends HAControlThresholdBase {
         }
       }
 
-      // Active highlighting: checks if the current URL contains the target navigation path
-      const isActive = currentPath.endsWith(item.navigation_path) || window.location.href.includes(item.navigation_path);
+      // Active highlighting: exact normalized path match (prevents prefix/substring collisions)
+      const normPath = (p) => (p || '').split('?')[0].replace(/\/+$/, '') || '/';
+      const isActive = item.navigation_path ? normPath(currentPath) === normPath(item.navigation_path) : false;
 
       let itemStyle = '';
       let iconStyle = '';
@@ -417,7 +439,9 @@ class NavigationBarCard extends HAControlThresholdBase {
   }
 }
 
-customElements.define("navigation-bar-card", NavigationBarCard);
+if (!customElements.get("navigation-bar-card")) {
+  customElements.define("navigation-bar-card", NavigationBarCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

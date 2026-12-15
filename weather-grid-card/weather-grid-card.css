@@ -17,8 +17,8 @@ ha-card {
   border-radius: var(--ha-card-border-radius, 12px) !important;
   overflow: hidden !important;
   background: var(--ha-card-background, var(--card-background-color, rgba(20, 24, 28, 0.9))) !important;
-  backdrop-filter: blur(10px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.05)) !important;
   box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgba(0, 0, 0, 0.25)) !important;
   transition: all 0.3s ease !important;
@@ -179,13 +179,13 @@ ha-card.grid-card {
   padding: 10px 14px;
   border-radius: 8px;
   color: var(--error-color, #f44336);
+  will-change: opacity, transform;
   animation: pulseWarning 2.5s infinite ease-in-out;
 }
 
 @keyframes pulseWarning {
-  0% { box-shadow: 0 0 0 0 rgba(var(--rgb-error-color, 244, 67, 54), 0.3); }
-  70% { box-shadow: 0 0 0 4px rgba(var(--rgb-error-color, 244, 67, 54), 0); }
-  100% { box-shadow: 0 0 0 0 rgba(var(--rgb-error-color, 244, 67, 54), 0); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.78; transform: scale(1.008); }
 }
 
 .warning-icon {
@@ -294,8 +294,8 @@ ha-card.grid-card {
   width: var(--fit-popup-overlay-width, 100vw) !important;
   height: var(--fit-popup-overlay-height, 100vh) !important;
   background-color: rgba(0, 0, 0, 0.5) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;

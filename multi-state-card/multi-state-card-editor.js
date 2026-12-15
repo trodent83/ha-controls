@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.43';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.44';
 
 /**
  * MultiStateCardEditor
@@ -274,6 +274,7 @@ class MultiStateCardEditor extends HAControlBase {
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
+        if (typeof ent !== 'object' || ent === null) return ent;
         const e = {};
         if (ent.entity !== undefined) e.entity = ent.entity;
         if (ent.disabled_expression !== undefined) e.disabled_expression = ent.disabled_expression;
@@ -286,6 +287,7 @@ class MultiStateCardEditor extends HAControlBase {
       });
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -471,4 +473,6 @@ class MultiStateCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("multi-state-card-editor", MultiStateCardEditor);
+if (!customElements.get("multi-state-card-editor")) {
+  customElements.define("multi-state-card-editor", MultiStateCardEditor);
+}

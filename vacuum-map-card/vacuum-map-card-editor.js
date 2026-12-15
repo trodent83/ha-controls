@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -89,6 +89,7 @@ class VacuumMapCardEditor extends HAControlBase {
       "sort_by_sequence",
       "selection_color",
       "selection_foreground",
+      "edit_mode",
       "rooms"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
@@ -273,6 +274,7 @@ class VacuumMapCardEditor extends HAControlBase {
     addIfDiff("sort_by_sequence", true);
     if (this._config.selection_color !== undefined) cleaned.selection_color = this._config.selection_color;
     if (this._config.selection_foreground !== undefined) cleaned.selection_foreground = this._config.selection_foreground;
+    if (this._config.edit_mode !== undefined) cleaned.edit_mode = this._config.edit_mode;
 
     if (this._config.rooms && typeof this._config.rooms === 'object') {
       cleaned.rooms = {};
@@ -284,6 +286,7 @@ class VacuumMapCardEditor extends HAControlBase {
         if (roomConf.y !== undefined) r.y = roomConf.y;
         if (roomConf.w !== undefined) r.w = roomConf.w;
         if (roomConf.h !== undefined) r.h = roomConf.h;
+        if (roomConf.shapes !== undefined) r.shapes = roomConf.shapes;
         if (roomConf.color !== undefined) r.color = roomConf.color;
         if (roomConf.animation !== undefined) r.animation = roomConf.animation;
         if (roomConf.disabled !== undefined) r.disabled = roomConf.disabled;
@@ -294,6 +297,7 @@ class VacuumMapCardEditor extends HAControlBase {
       }
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -312,7 +316,7 @@ class VacuumMapCardEditor extends HAControlBase {
   }
 
   _handleRoomLayoutChanged(ev) {
-    const { roomId, x, y, w, h, deleted } = ev.detail;
+    const { roomId, x, y, w, h, shapes: shiftedShapes, deleted } = ev.detail;
     if (!this._config) return;
 
     const rooms = { ...(this._config.rooms || {}) };
@@ -326,18 +330,22 @@ class VacuumMapCardEditor extends HAControlBase {
       const newW = (w !== undefined && !isNaN(w)) ? w : current.w;
       const newH = (h !== undefined && !isNaN(h)) ? h : current.h;
 
-      let shapes = current.shapes;
-      if (Array.isArray(shapes) && shapes.length > 0 && current.x !== undefined && current.y !== undefined) {
+      let shapes = Array.isArray(shiftedShapes) ? shiftedShapes : current.shapes;
+      if (!Array.isArray(shiftedShapes) && Array.isArray(shapes) && shapes.length > 0 && current.x !== undefined && current.y !== undefined) {
         const deltaX = newX - current.x;
         const deltaY = newY - current.y;
         if (deltaX !== 0 || deltaY !== 0) {
-          shapes = shapes.map(s => ({
-            ...s,
-            x: Math.round((s.x !== undefined ? s.x : 0) + deltaX),
-            y: Math.round((s.y !== undefined ? s.y : 0) + deltaY),
-            w: s.w !== undefined ? s.w : 15,
-            h: s.h !== undefined ? s.h : 15
-          }));
+          shapes = shapes.map(s => {
+            const sw = s.w !== undefined ? s.w : 15;
+            const sh = s.h !== undefined ? s.h : 15;
+            return {
+              ...s,
+              x: Math.max(0, Math.min(100 - sw, Math.round((s.x !== undefined ? s.x : 0) + deltaX))),
+              y: Math.max(0, Math.min(100 - sh, Math.round((s.y !== undefined ? s.y : 0) + deltaY))),
+              w: sw,
+              h: sh
+            };
+          });
         }
       }
 
@@ -1153,4 +1161,6 @@ class VacuumMapCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("vacuum-map-card-editor", VacuumMapCardEditor);
+if (!customElements.get("vacuum-map-card-editor")) {
+  customElements.define("vacuum-map-card-editor", VacuumMapCardEditor);
+}

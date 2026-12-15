@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -244,6 +244,7 @@ class VacuumSelectCardEditor extends HAControlBase {
       }
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -357,4 +358,6 @@ class VacuumSelectCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("vacuum-select-card-editor", VacuumSelectCardEditor);
+if (!customElements.get("vacuum-select-card-editor")) {
+  customElements.define("vacuum-select-card-editor", VacuumSelectCardEditor);
+}

@@ -6,7 +6,7 @@
 import { HAControlLoader } from "../ha-control-loader.js?v=0.6.0";
 
 // Cache-busting version parameter for script loading
-const VERSION = "1.0.5";
+const VERSION = "1.0.6";
 
 // Name of this loader module script
 const SCRIPT_NAME = "light-control-card-loader.js";
@@ -16,6 +16,6 @@ const loader = new HAControlLoader(SCRIPT_NAME, VERSION);
 
 // Dynamically load stylesheets and scripts needed by the control
 loader.loadModules(
-  ["light-control-card.css", "light-control-card-editor.css"],
-  ["light-control-card.js", "light-control-card-editor.js"]
+  [],
+  ["light-control-card.js"]
 );

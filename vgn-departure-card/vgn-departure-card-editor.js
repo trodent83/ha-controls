@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.6';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.7';
 
 /**
  * VGNDepartureCardEditor
@@ -395,4 +395,6 @@ class VGNDepartureCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("vgn-departure-card-editor", VGNDepartureCardEditor);
+if (!customElements.get("vgn-departure-card-editor")) {
+  customElements.define("vgn-departure-card-editor", VGNDepartureCardEditor);
+}

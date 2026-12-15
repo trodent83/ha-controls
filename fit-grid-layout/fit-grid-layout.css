@@ -43,8 +43,8 @@
   background: rgba(0, 0, 0, 0.45);
   z-index: 1000;
   cursor: pointer;
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: var(--ha-card-backdrop-filter, none);
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none);
 }
 
 /* Centered popup window at 1:1 scale (independent of scaling) */

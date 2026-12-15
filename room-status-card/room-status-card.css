@@ -37,8 +37,8 @@ ha-card.has-background {
   background: var(--ha-card-background, var(--card-background-color, rgba(255, 255, 255, 0.04))) !important;
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
   border-radius: 12px !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
   transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
 }

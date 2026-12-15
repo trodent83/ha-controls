@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.20';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.21';
 
 /**
  * RadiatorControlCardEditor
@@ -66,7 +66,8 @@ class RadiatorControlCardEditor extends HAControlBase {
       "heating_animation",
       "dehumidifier_animation",
       "dehumidifier_run_time_entity",
-      "dehumidifier_threshold_entity"
+      "dehumidifier_threshold_entity",
+      "door_sensor_entity"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -138,7 +139,9 @@ class RadiatorControlCardEditor extends HAControlBase {
     if (this._config.dehumidifier_animation !== undefined) cleaned.dehumidifier_animation = this._config.dehumidifier_animation;
     if (this._config.dehumidifier_run_time_entity !== undefined) cleaned.dehumidifier_run_time_entity = this._config.dehumidifier_run_time_entity;
     if (this._config.dehumidifier_threshold_entity !== undefined) cleaned.dehumidifier_threshold_entity = this._config.dehumidifier_threshold_entity;
+    if (this._config.door_sensor_entity !== undefined) cleaned.door_sensor_entity = this._config.door_sensor_entity;
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -193,4 +196,6 @@ class RadiatorControlCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("radiator-control-card-editor", RadiatorControlCardEditor);
+if (!customElements.get("radiator-control-card-editor")) {
+  customElements.define("radiator-control-card-editor", RadiatorControlCardEditor);
+}

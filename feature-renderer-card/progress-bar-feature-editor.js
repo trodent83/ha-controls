@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * ProgressBarFeatureEditor
@@ -69,4 +69,6 @@ class ProgressBarFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("progress-bar-feature-editor", ProgressBarFeatureEditor);
+if (!customElements.get("progress-bar-feature-editor")) {
+  customElements.define("progress-bar-feature-editor", ProgressBarFeatureEditor);
+}

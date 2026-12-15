@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -50,7 +50,10 @@ class ConstantTextFeature extends HAControlBase {
    * @static
    * @returns {HTMLElement} The constant-text-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("constant-text-feature-editor")) {
+      await import(`./constant-text-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("constant-text-feature-editor");
   }
 
@@ -105,7 +108,9 @@ class ConstantTextFeature extends HAControlBase {
   }
 }
 
-customElements.define("constant-text-feature", ConstantTextFeature);
+if (!customElements.get("constant-text-feature")) {
+  customElements.define("constant-text-feature", ConstantTextFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

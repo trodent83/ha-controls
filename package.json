@@ -4,7 +4,7 @@
   "description": "Custom Lovelace controls for Home Assistant",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/test_task_list_card.js tests/test_vgn_departure_card.js"
+    "test": "node --test tests/test_task_list_card.js tests/test_vgn_departure_card.js tests/expression-evaluator.test.mjs tests/fit-grid-layout.test.mjs tests/editors-clean-config.test.mjs tests/cards-regressions.test.mjs"
   },
   "keywords": [
     "home-assistant",

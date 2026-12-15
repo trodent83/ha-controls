@@ -180,7 +180,11 @@
 }
 
 /* General rotation animation keyframes definition */
-@keyframes spin { 100% { transform: rotate(360deg); } }
+@keyframes spin {
+  100% {
+    transform: rotate(360deg);
+  }
+}
 
 /* Relative container wrapping the task list to bound the absolute loader overlay */
 .task-list-wrapper {
@@ -195,8 +199,8 @@
   right: 0 !important;
   bottom: 0 !important;
   background-color: rgba(var(--rgb-card-background-color, 255, 255, 255), 0.5) !important;
-  backdrop-filter: blur(4px) !important;
-  -webkit-backdrop-filter: blur(4px) !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -220,8 +224,8 @@
   background: rgba(0, 0, 0, 0.45);
   z-index: 1000;
   cursor: pointer;
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: var(--ha-card-backdrop-filter, none);
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none);
 }
 
 .popup-window-container {
@@ -245,6 +249,7 @@
     opacity: 0;
     transform: translate(-50%, -46%) scale(0.94);
   }
+
   100% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
@@ -296,4 +301,4 @@
 
 .popup-close-btn:hover {
   color: var(--primary-text-color, #ffffff);
-}
+}

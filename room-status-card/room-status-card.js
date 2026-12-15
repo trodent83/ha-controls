@@ -1,10 +1,11 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.51';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.52';
 
 /**
  * RoomStatusCard
@@ -47,7 +48,10 @@ class RoomStatusCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The room-status-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("room-status-card-editor")) {
+      await import(`./room-status-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("room-status-card-editor");
   }
 
@@ -140,11 +144,12 @@ class RoomStatusCard extends HAControlBase {
                   ${badgeConfig.features.filter(featureConfig => {
         if (featureConfig.condition) {
           try {
-            const hass = this.hass;
-            const entity = stateObj;
-            const state = stateObj?.state;
-            const attributes = stateObj?.attributes;
-            return eval(featureConfig.condition);
+            return Boolean(evaluateExpression(featureConfig.condition, {
+              hass: this.hass,
+              entity: stateObj,
+              state: stateObj?.state,
+              attributes: stateObj?.attributes || {}
+            }));
           } catch (e) {
             console.error("Error evaluating condition for feature", featureConfig, e);
             return false;
@@ -183,7 +188,9 @@ class RoomStatusCard extends HAControlBase {
   }
 }
 
-customElements.define("room-status-card", RoomStatusCard);
+if (!customElements.get("room-status-card")) {
+  customElements.define("room-status-card", RoomStatusCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

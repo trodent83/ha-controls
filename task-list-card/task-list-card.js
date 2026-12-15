@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.38';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
 
 import { Task } from "../utilities/task/task-dto-task.js?v=1.0.22";
 import { Day } from "../utilities/task/task-dto-day.js?v=1.0.22";
@@ -51,7 +51,10 @@ class TaskListCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The task-list-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("task-list-card-editor")) {
+      await import(`./task-list-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("task-list-card-editor");
   }
 
@@ -631,7 +634,9 @@ class TaskListCard extends HAControlBase {
   }
 }
 
-customElements.define("task-list-card", TaskListCard);
+if (!customElements.get("task-list-card")) {
+  customElements.define("task-list-card", TaskListCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "task-list-card",

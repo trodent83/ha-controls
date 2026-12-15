@@ -1,10 +1,11 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.5";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.6";
 
 /**
  * StateValueFeature
@@ -49,7 +50,10 @@ class StateValueFeature extends HAControlThresholdBase {
    * @static
    * @returns {HTMLElement} The state-value-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("state-value-feature-editor")) {
+      await import(`./state-value-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("state-value-feature-editor");
   }
 
@@ -90,11 +94,12 @@ class StateValueFeature extends HAControlThresholdBase {
   _evalExpression(expr, stateObj) {
     if (!expr) return undefined;
     try {
-      const hass = this.hass;
-      const entity = stateObj;
-      const state = stateObj?.state;
-      const attributes = stateObj?.attributes || {};
-      return eval(expr);
+      return evaluateExpression(expr, {
+        hass: this.hass,
+        entity: stateObj,
+        state: stateObj?.state,
+        attributes: stateObj?.attributes || {}
+      });
     } catch (e) {
       console.error("[StateValueFeature] Error evaluating expression:", expr, e);
       return undefined;
@@ -194,7 +199,9 @@ class StateValueFeature extends HAControlThresholdBase {
   }
 }
 
-customElements.define("state-value-feature", StateValueFeature);
+if (!customElements.get("state-value-feature")) {
+  customElements.define("state-value-feature", StateValueFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.51';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.52';
 
 /**
  * RoomStatusCardEditor
@@ -326,6 +326,7 @@ class RoomStatusCardEditor extends HAControlBase {
       });
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -488,4 +489,6 @@ class RoomStatusCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("room-status-card-editor", RoomStatusCardEditor);
+if (!customElements.get("room-status-card-editor")) {
+  customElements.define("room-status-card-editor", RoomStatusCardEditor);
+}

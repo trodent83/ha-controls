@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.20';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.21';
 
 /**
  * FitGridLayout
@@ -11,8 +11,11 @@ const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.20';
  *
  * @extends HAControlBase
  */
-class FitGridLayout extends HAControlBase {
-  static getConfigElement() {
+export class FitGridLayout extends HAControlBase {
+  static async getConfigElement() {
+    if (!customElements.get("fit-grid-layout-editor")) {
+      await import(`./fit-grid-layout-editor.js?v=${VERSION}`);
+    }
     return document.createElement("fit-grid-layout-editor");
   }
 
@@ -24,8 +27,33 @@ class FitGridLayout extends HAControlBase {
     return VERSION;
   }
 
-  shouldUpdate() {
-    return true;
+  /**
+   * Selective update filter: propagate `hass` directly to child cards and active popup
+   * without re-rendering the entire grid container DOM on unrelated state ticks.
+   */
+  shouldUpdate(changedProperties) {
+    const keys = Array.from(changedProperties.keys());
+    const hasNonHass = keys.some((k) => k !== "hass");
+    if (hasNonHass) {
+      return true;
+    }
+
+    if (changedProperties.has("hass") && this.hass) {
+      const oldHass = changedProperties.get("hass");
+      if (Array.isArray(this.cards)) {
+        this.cards.forEach((card) => {
+          if (card) card.hass = this.hass;
+        });
+      }
+      if (this._popupEl) {
+        this._popupEl.hass = this.hass;
+      }
+      if (!oldHass || oldHass.language !== this.hass.language) {
+        return true;
+      }
+    }
+
+    return !this.hasUpdated;
   }
 
   static get properties() {
@@ -52,60 +80,116 @@ class FitGridLayout extends HAControlBase {
     this._lastContentWidth = null;
     this._lastContentHeight = null;
     this._lastScale = null;
+    this._contentDirty = true;
+    this._observersAttached = false;
+    this._hostListenersAttached = false;
+    this._debounceTimer = null;
     this._postUpdateTimers = [];
-    this._calculateScaleDebounced = this._debounce(() => this._calculateScale(), 30);
+
+    this._onScaleTrigger = () => {
+      this._contentDirty = true;
+      this._calculateScaleDebounced();
+    };
+    this._onViewportResize = () => {
+      this._calculateScaleDebounced();
+    };
+    this._onShowPopup = (e) => this._handleShowPopup(e);
+    this._onClosePopup = () => this._handleClosePopup();
+    this._onLLCustom = (e) => this._handleLLCustom(e);
 
     // Document visibility change listener to clear cached dimensions and recalculate on wakeup
     this._handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        this._lastWidth = null;
-        this._lastHeight = null;
-        this._lastContentWidth = null;
-        this._lastContentHeight = null;
-        this._lastScale = null;
-        requestAnimationFrame(() => this._calculateScaleDebounced());
+        this._invalidateScaleCache();
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => this._calculateScaleDebounced());
+        } else {
+          this._calculateScaleDebounced();
+        }
       }
     };
   }
 
-  firstUpdated() {
-    // Watch size changes on observed elements
-    this._resizeObserver = new ResizeObserver(() => this._calculateScaleDebounced());
-    this._observeElements();
-    this._setupMutationObserver();
+  _invalidateScaleCache() {
+    this._lastWidth = null;
+    this._lastHeight = null;
+    this._lastContentWidth = null;
+    this._lastContentHeight = null;
+    this._lastScale = null;
+    this._contentDirty = true;
+  }
 
-    // Watch resize changes on the window
-    window.addEventListener("resize", this._calculateScaleDebounced);
+  _debounce(func, wait) {
+    return (...args) => {
+      if (this._debounceTimer !== null) {
+        clearTimeout(this._debounceTimer);
+      }
+      this._debounceTimer = setTimeout(() => {
+        this._debounceTimer = null;
+        func.apply(this, args);
+      }, wait);
+    };
+  }
 
-    // Listen to screen visibility shifts (e.g. tablet screen sleep/wakeup)
-    document.addEventListener("visibilitychange", this._handleVisibilityChange);
+  _attachHostListeners() {
+    if (this._hostListenersAttached) return;
+    this._hostListenersAttached = true;
 
-    // Listen to custom popup events and standard Lovelace actions
-    this.addEventListener("show-grid-popup", (e) => this._handleShowPopup(e));
-    this.addEventListener("close-grid-popup", () => this._handleClosePopup());
-    this.addEventListener("ll-custom", (e) => this._handleLLCustom(e));
+    this.addEventListener("show-grid-popup", this._onShowPopup);
+    this.addEventListener("close-grid-popup", this._onClosePopup);
+    this.addEventListener("ll-custom", this._onLLCustom);
 
-    // Listen for size/content mutation events capturing across the DOM tree
-    const eventTypes = [
+    // Listen only for structural/resize events (excludes high-frequency animationend/transitionend)
+    this._layoutEventTypes = [
       "iron-resize",
       "card-resized",
       "ll-rebuild",
       "location-changed",
-      "hass-api-called",
-      "load",
-      "transitionend",
-      "animationend"
+      "load"
     ];
-    eventTypes.forEach(evt => {
-      this.addEventListener(evt, () => this._calculateScaleDebounced(), { capture: true, passive: true });
+    this._layoutEventTypes.forEach((evt) => {
+      this.addEventListener(evt, this._onScaleTrigger, { capture: true, passive: true });
     });
-
-    // Staggered initial scale computations to catch async card loads
-    this._schedulePostUpdateCalculations();
   }
 
-  disconnectedCallback() {
-    super.disconnectedCallback();
+  _attachObservers() {
+    if (this._observersAttached) return;
+    this._observersAttached = true;
+
+    if (!this._calculateScaleDebounced) {
+      this._calculateScaleDebounced = this._debounce(() => this._calculateScale(), 30);
+    }
+
+    if (typeof ResizeObserver !== "undefined") {
+      if (!this._resizeObserver) {
+        this._resizeObserver = new ResizeObserver((entries) => {
+          // Only mark content dirty when a child wrapper/card resizes or container changes size
+          if (entries && entries.length > 0) {
+            this._contentDirty = true;
+          }
+          this._calculateScaleDebounced();
+        });
+      }
+      this._observeElements();
+    }
+
+    this._setupMutationObserver();
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this._onViewportResize);
+      window.addEventListener("orientationchange", this._onViewportResize);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this._handleVisibilityChange);
+    }
+  }
+
+  _detachObservers() {
+    this._observersAttached = false;
+    if (this._debounceTimer !== null) {
+      clearTimeout(this._debounceTimer);
+      this._debounceTimer = null;
+    }
     this._clearPostUpdateCalculations();
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
@@ -113,8 +197,41 @@ class FitGridLayout extends HAControlBase {
     if (this._mutationObserver) {
       this._mutationObserver.disconnect();
     }
-    window.removeEventListener("resize", this._calculateScaleDebounced);
-    document.removeEventListener("visibilitychange", this._handleVisibilityChange);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this._onViewportResize);
+      window.removeEventListener("orientationchange", this._onViewportResize);
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._handleVisibilityChange);
+    }
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (!this._calculateScaleDebounced) {
+      this._calculateScaleDebounced = this._debounce(() => this._calculateScale(), 30);
+    }
+    this._attachHostListeners();
+    if (this.hasUpdated) {
+      this._invalidateScaleCache();
+      this._attachObservers();
+      this._schedulePostUpdateCalculations();
+    }
+  }
+
+  firstUpdated() {
+    if (!this._calculateScaleDebounced) {
+      this._calculateScaleDebounced = this._debounce(() => this._calculateScale(), 30);
+    }
+    this._attachHostListeners();
+    this._attachObservers();
+    // Staggered initial scale computations to catch async card loads
+    this._schedulePostUpdateCalculations();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._detachObservers();
   }
 
   updated(changedProperties) {
@@ -123,28 +240,26 @@ class FitGridLayout extends HAControlBase {
     const hasHass = changedProperties.has("hass");
 
     if (hasCardsOrConfig || hasHass) {
-      // Dynamically apply configured layout height to the host element
       if (this.config && this.config.layout && this.config.layout.height) {
         this.style.height = this.config.layout.height;
       } else {
         this.style.height = "";
       }
 
-      // Propagate state object updates to all child card elements
       if (this.cards && Array.isArray(this.cards)) {
-        this.cards.forEach(card => {
+        this.cards.forEach((card) => {
           if (card) card.hass = this.hass;
         });
       }
     }
 
     if (hasCardsOrConfig) {
+      this._invalidateScaleCache();
       this._observeElements();
       this._setupMutationObserver();
       this._schedulePostUpdateCalculations();
     }
 
-    // Propagate state object updates to the active popup card if one is open
     if (hasHass && this._popupEl) {
       this._popupEl.hass = this.hass;
     }
@@ -152,20 +267,19 @@ class FitGridLayout extends HAControlBase {
 
   _clearPostUpdateCalculations() {
     if (this._postUpdateTimers && this._postUpdateTimers.length > 0) {
-      this._postUpdateTimers.forEach(id => clearTimeout(id));
+      this._postUpdateTimers.forEach((id) => clearTimeout(id));
       this._postUpdateTimers = [];
     }
   }
 
   /**
-   * Schedules multiple post-update recalculations to catch async network responses,
-   * card renders, and font/image loading.
+   * Schedules post-update recalculations to catch async network responses and card renders.
    */
   _schedulePostUpdateCalculations() {
     this._clearPostUpdateCalculations();
     this._calculateScaleDebounced();
-    const delays = [50, 150, 400, 800, 1500];
-    this._postUpdateTimers = delays.map(delay =>
+    const delays = [50, 200, 600, 1200];
+    this._postUpdateTimers = delays.map((delay) =>
       setTimeout(() => {
         if (this.isConnected) {
           this._calculateScaleDebounced();
@@ -175,10 +289,11 @@ class FitGridLayout extends HAControlBase {
   }
 
   /**
-   * Attaches ResizeObserver to host, container, item wrappers, child cards, and shadow DOM children.
+   * Attaches ResizeObserver to host, container, and card item wrappers.
    */
   _observeElements() {
     if (!this._resizeObserver) return;
+    this._resizeObserver.disconnect();
 
     this._resizeObserver.observe(this);
     const container = this.shadowRoot?.getElementById("grid-container");
@@ -187,28 +302,23 @@ class FitGridLayout extends HAControlBase {
     }
 
     const wrappers = this.shadowRoot?.querySelectorAll(".grid-item-wrapper") || [];
-    wrappers.forEach(wrapper => {
+    wrappers.forEach((wrapper) => {
       this._resizeObserver.observe(wrapper);
       const card = wrapper.firstElementChild;
       if (card) {
         this._resizeObserver.observe(card);
-        if (card.shadowRoot) {
-          Array.from(card.shadowRoot.children).forEach(child => {
-            try {
-              this._resizeObserver.observe(child);
-            } catch (e) { }
-          });
-        }
       }
     });
   }
 
   /**
-   * Attaches MutationObserver to observe DOM structural changes in container and card shadow DOMs.
+   * Observes direct structural additions/removals on the grid container without deep subtree thrashing.
    */
   _setupMutationObserver() {
+    if (typeof MutationObserver === "undefined") return;
     if (!this._mutationObserver) {
       this._mutationObserver = new MutationObserver(() => {
+        this._contentDirty = true;
         this._calculateScaleDebounced();
       });
     } else {
@@ -219,24 +329,10 @@ class FitGridLayout extends HAControlBase {
     if (container) {
       try {
         this._mutationObserver.observe(container, {
-          childList: true,
-          subtree: true
+          childList: true
         });
       } catch (e) { }
     }
-
-    const wrappers = this.shadowRoot?.querySelectorAll(".grid-item-wrapper") || [];
-    wrappers.forEach(wrapper => {
-      const card = wrapper.firstElementChild;
-      if (card && card.shadowRoot) {
-        try {
-          this._mutationObserver.observe(card.shadowRoot, {
-            childList: true,
-            subtree: true
-          });
-        } catch (e) { }
-      }
-    });
   }
 
   get _debugEnabled() {
@@ -258,7 +354,6 @@ class FitGridLayout extends HAControlBase {
 
     if (detail.grid_popup_close) {
       e.stopPropagation();
-      // If closing also triggers a service call
       const service = detail.perform_action || detail.service;
       if (service) {
         const [domain, serviceName] = service.split('.');
@@ -282,7 +377,6 @@ class FitGridLayout extends HAControlBase {
     let heading = "";
     let cardConfig = null;
 
-    // Check if configuration is nested inside heading/body
     if (popupDetail.body) {
       heading = popupDetail.heading || "";
       cardConfig = popupDetail.body;
@@ -290,7 +384,6 @@ class FitGridLayout extends HAControlBase {
       cardConfig = popupDetail;
     }
 
-    // Support static config lookup via popup_id
     if (popupDetail.popup_id && this.config.popups && this.config.popups[popupDetail.popup_id]) {
       const staticPopup = this.config.popups[popupDetail.popup_id];
       if (staticPopup.body) {
@@ -349,18 +442,8 @@ class FitGridLayout extends HAControlBase {
   }
 
   /**
-   * Simple debouncing utility to prevent layout thrashing.
-   */
-  _debounce(func, wait) {
-    let timeout;
-    return function (...args) {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => func.apply(this, args), wait);
-    };
-  }
-
-  /**
-   * Measures unscaled grid content size vs available host size and applies scale transformation.
+   * Measures unscaled grid content size vs available host size and applies zero-scroll scale transformation.
+   * Skips redundant layout reflows and CSS property writes when dimensions and scale are unchanged.
    */
   _calculateScale() {
     const container = this.shadowRoot?.getElementById("grid-container");
@@ -370,49 +453,60 @@ class FitGridLayout extends HAControlBase {
     const rect = this.getBoundingClientRect();
     const availableWidth = this.clientWidth || (rect.width > 0 ? rect.width : window.innerWidth);
 
-    // Determine exact remaining viewport height below card top (handling kiosk mode rect.top === 0)
     const topOffset = rect.top > 0 ? rect.top : 0;
     const viewportRemaining = Math.max(100, window.innerHeight - topOffset);
 
-    // Available height capped strictly at viewport remaining space to prevent vertical scrolling
-    let availableHeight = this.clientHeight > 0
+    // Available height capped strictly at viewport remaining space to guarantee zero vertical scrolling
+    const availableHeight = this.clientHeight > 0
       ? Math.min(this.clientHeight, viewportRemaining)
       : viewportRemaining;
 
     if (availableWidth <= 0 || availableHeight <= 0) return;
 
-    this.style.setProperty('--fit-available-width', `${availableWidth}px`);
-    this.style.setProperty('--fit-available-height', `${availableHeight}px`);
-    document.documentElement.style.setProperty('--fit-available-width', `${availableWidth}px`);
-    document.documentElement.style.setProperty('--fit-available-height', `${availableHeight}px`);
+    const viewportUnchanged =
+      this._lastWidth !== null &&
+      this._lastHeight !== null &&
+      Math.abs(availableWidth - this._lastWidth) < 0.5 &&
+      Math.abs(availableHeight - this._lastHeight) < 0.5;
 
-    // Disable transition and force hidden overflow during measurement
+    // Fast cache hit: if viewport is unchanged, content isn't dirty, and we already have a scale, skip reflow!
+    if (viewportUnchanged && !this._contentDirty && this._lastScale !== null) {
+      return;
+    }
+
+    if (!viewportUnchanged) {
+      this.style.setProperty('--fit-available-width', `${availableWidth}px`);
+      this.style.setProperty('--fit-available-height', `${availableHeight}px`);
+      document.documentElement.style.setProperty('--fit-available-width', `${availableWidth}px`);
+      document.documentElement.style.setProperty('--fit-available-height', `${availableHeight}px`);
+    }
+
+    // Save previous applied transform styles so cache-hit exit can restore without churn
+    const prevTransform = container.style.transform;
+    const prevTransformOrigin = container.style.transformOrigin;
+    const prevWidth = container.style.width;
+    const prevHeight = container.style.height;
     const originalTransition = container.style.transition;
     const originalOverflow = container.style.overflow;
-    container.style.transition = "none";
-    container.style.overflow = "hidden";
 
     // 2. Temporarily render at scale 1.0 with auto height to measure natural dimensions
+    container.style.transition = "none";
+    container.style.overflow = "hidden";
     container.style.transform = "none";
     container.style.width = `${availableWidth}px`;
     container.style.height = "auto";
 
-    // Force a reflow
-    container.offsetHeight;
-
-    // 3. Obtain unscaled natural content dimensions
+    // Single synchronous layout read
     let contentWidth = container.scrollWidth;
     let contentHeight = Math.max(container.scrollHeight, container.offsetHeight);
 
-    // Calculate maximum bottom coordinate of all child card wrappers to account for shadow DOM content overflow
     const containerPaddingBottom = parseInt(getComputedStyle(container).paddingBottom) || 8;
     let maxChildBottom = 0;
     const wrappers = container.querySelectorAll(".grid-item-wrapper");
 
-    wrappers.forEach(w => {
+    wrappers.forEach((w) => {
       const wTop = w.offsetTop;
-      const wHeight = Math.max(w.offsetHeight || 0, w.scrollHeight || 0);
-      let maxCardHeight = wHeight;
+      let maxCardHeight = Math.max(w.offsetHeight || 0, w.scrollHeight || 0);
 
       const card = w.firstElementChild;
       if (card) {
@@ -420,7 +514,7 @@ class FitGridLayout extends HAControlBase {
         maxCardHeight = Math.max(maxCardHeight, cHeight);
 
         if (card.shadowRoot) {
-          Array.from(card.shadowRoot.children).forEach(sChild => {
+          Array.from(card.shadowRoot.children).forEach((sChild) => {
             const sHeight = Math.max(sChild.offsetHeight || 0, sChild.scrollHeight || 0);
             maxCardHeight = Math.max(maxCardHeight, sHeight);
           });
@@ -437,18 +531,34 @@ class FitGridLayout extends HAControlBase {
       contentHeight = Math.max(contentHeight, maxChildBottom + containerPaddingBottom);
     }
 
-    // 4. Compute optimal scale factor
+    const contentUnchanged =
+      this._lastContentWidth !== null &&
+      this._lastContentHeight !== null &&
+      Math.abs(contentWidth - this._lastContentWidth) < 0.5 &&
+      Math.abs(contentHeight - this._lastContentHeight) < 0.5;
+
+    if (viewportUnchanged && contentUnchanged && this._lastScale !== null) {
+      container.style.transform = prevTransform;
+      container.style.transformOrigin = prevTransformOrigin;
+      container.style.width = prevWidth;
+      container.style.height = prevHeight;
+      container.style.transition = originalTransition;
+      container.style.overflow = originalOverflow;
+      this._contentDirty = false;
+      return;
+    }
+
+    // 3. Compute optimal zero-scroll scale factor
     const scaleX = contentWidth > 0 ? (availableWidth / contentWidth) : 1.0;
     const scaleY = contentHeight > 0 ? (availableHeight / contentHeight) : 1.0;
 
-    // Proportional scale down only (never zoom in)
     let scale = Math.min(scaleX, scaleY);
     if (scale > 1.0) scale = 1.0;
-    if (scale < 0.2) scale = 0.2; // Don't scale down past 20% to keep things legible
+    if (scale < 0.2) scale = 0.2;
 
     const roundedScale = Math.round(scale * 1000) / 1000;
 
-    // 5. Apply scale transforms and size corrections ALWAYS so scaling is never stripped by measurement resets
+    // 4. Apply scale transforms and container sizing
     if (roundedScale < 1.0) {
       container.style.width = `${availableWidth / roundedScale}px`;
       container.style.height = `${availableHeight / roundedScale}px`;
@@ -460,34 +570,38 @@ class FitGridLayout extends HAControlBase {
       container.style.transform = "none";
     }
 
-    // Re-enable original transition and overflow
     container.style.transition = originalTransition;
     container.style.overflow = originalOverflow;
 
-    // Cache latest dimensions after scaling has been applied
+    const scaleChanged = this._lastScale === null || Math.abs(roundedScale - this._lastScale) > 0.001;
+
+    // Cache latest measured dimensions & mark clean
     this._lastWidth = availableWidth;
     this._lastHeight = availableHeight;
     this._lastContentWidth = contentWidth;
     this._lastContentHeight = contentHeight;
     this._lastScale = roundedScale;
+    this._contentDirty = false;
 
-    this.style.setProperty('--fit-layout-scale', `${roundedScale}`);
-    document.documentElement.style.setProperty('--fit-layout-scale', `${roundedScale}`);
+    if (scaleChanged || !viewportUnchanged) {
+      this.style.setProperty('--fit-layout-scale', `${roundedScale}`);
+      document.documentElement.style.setProperty('--fit-layout-scale', `${roundedScale}`);
 
-    const popupMaxWidth = `${Math.min(920, availableWidth * 0.92 / roundedScale)}px`;
-    const popupMaxHeight = `${Math.min(800, availableHeight * 0.92 / roundedScale)}px`;
-    const overlayWidth = `${100 / roundedScale}vw`;
-    const overlayHeight = `${100 / roundedScale}vh`;
+      const popupMaxWidth = `${Math.min(920, availableWidth * 0.92 / roundedScale)}px`;
+      const popupMaxHeight = `${Math.min(800, availableHeight * 0.92 / roundedScale)}px`;
+      const overlayWidth = `${100 / roundedScale}vw`;
+      const overlayHeight = `${100 / roundedScale}vh`;
 
-    this.style.setProperty('--fit-popup-max-width', popupMaxWidth);
-    this.style.setProperty('--fit-popup-max-height', popupMaxHeight);
-    this.style.setProperty('--fit-popup-overlay-width', overlayWidth);
-    this.style.setProperty('--fit-popup-overlay-height', overlayHeight);
+      this.style.setProperty('--fit-popup-max-width', popupMaxWidth);
+      this.style.setProperty('--fit-popup-max-height', popupMaxHeight);
+      this.style.setProperty('--fit-popup-overlay-width', overlayWidth);
+      this.style.setProperty('--fit-popup-overlay-height', overlayHeight);
 
-    document.documentElement.style.setProperty('--fit-popup-max-width', popupMaxWidth);
-    document.documentElement.style.setProperty('--fit-popup-max-height', popupMaxHeight);
-    document.documentElement.style.setProperty('--fit-popup-overlay-width', overlayWidth);
-    document.documentElement.style.setProperty('--fit-popup-overlay-height', overlayHeight);
+      document.documentElement.style.setProperty('--fit-popup-max-width', popupMaxWidth);
+      document.documentElement.style.setProperty('--fit-popup-max-height', popupMaxHeight);
+      document.documentElement.style.setProperty('--fit-popup-overlay-width', overlayWidth);
+      document.documentElement.style.setProperty('--fit-popup-overlay-height', overlayHeight);
+    }
   }
 
   _isConfigMatch(c1, c2) {
@@ -497,7 +611,6 @@ class FitGridLayout extends HAControlBase {
     if (c1.name !== c2.name) return false;
     if (c1.title !== c2.title) return false;
 
-    // For grid cards, compare child card types to ensure correct match
     if (c1.cards && c2.cards) {
       if (c1.cards.length !== c2.cards.length) return false;
       for (let i = 0; i < c1.cards.length; i++) {
@@ -520,16 +633,14 @@ class FitGridLayout extends HAControlBase {
         return cardConfig.view_layout;
       }
 
-      // Match card structurally against original configs to resolve correct view_layout
       if (this.config && this.config.cards) {
-        const matched = this.config.cards.find(c => this._isConfigMatch(c, cardConfig));
+        const matched = this.config.cards.find((c) => this._isConfigMatch(c, cardConfig));
         if (matched && matched.view_layout) {
           return matched.view_layout;
         }
       }
     }
 
-    // Fallback to index matching
     if (this.config && this.config.cards && this.config.cards[index]) {
       return this.config.cards[index].view_layout || {};
     }
@@ -546,7 +657,6 @@ class FitGridLayout extends HAControlBase {
 
     const layout = this.config.layout || {};
 
-    // Standardize grid-template-areas configuration
     let areas = "none";
     if (layout['grid-template-areas']) {
       areas = layout['grid-template-areas'].replace(/\r?\n/g, ' ').trim();
@@ -609,7 +719,9 @@ class FitGridLayout extends HAControlBase {
   }
 }
 
-customElements.define("fit-grid-layout", FitGridLayout);
+if (!customElements.get("fit-grid-layout")) {
+  customElements.define("fit-grid-layout", FitGridLayout);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

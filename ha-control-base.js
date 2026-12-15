@@ -5,6 +5,9 @@ export const css = LitElement.prototype.css;
 // Global translation cache shared across card instances to prevent duplicate HTTP requests
 const translationCache = {};
 
+// Global constructable CSSStyleSheet cache shared across shadow-DOM card instances
+const _styleSheetCache = new Map();
+
 // Standard Home Assistant wrapper metadata config keys that should always be allowed
 const STANDARD_HA_KEYS = new Set([
   "type",
@@ -325,14 +328,92 @@ export class HAControlBase extends LitElement {
   }
 
   /**
-   * Renders a stylesheet link tag with automatic path resolution and cache-busting versioning.
+   * Renders or adopts a shared cached CSSStyleSheet for Shadow DOM controls, falling back to
+   * a <link> tag for light-DOM elements (`createRenderRoot() { return this; }`) or while loading.
    * @param {string} filename - The name of the CSS stylesheet file
-   * @returns {import('lit-html').TemplateResult} The stylesheet link tag template
+   * @returns {import('lit-html').TemplateResult} The stylesheet link tag template (or empty when adopted)
    */
   renderStyle(filename) {
     if (!this.translationPath) return html``;
     const basePath = this.translationPath.substring(0, this.translationPath.lastIndexOf('/'));
-    return html`<link rel="stylesheet" href="${basePath}/${filename}?v=${this.translationVersion}">`;
+    const href = `${basePath}/${filename}?v=${this.translationVersion}`;
+
+    const root = this.shadowRoot;
+    const canAdopt = Boolean(
+      root &&
+      'adoptedStyleSheets' in root &&
+      typeof CSSStyleSheet !== 'undefined' &&
+      typeof CSSStyleSheet.prototype.replace === 'function' &&
+      typeof fetch === 'function'
+    );
+
+    if (!canAdopt) {
+      return html`<link rel="stylesheet" href="${href}">`;
+    }
+
+    let entry = _styleSheetCache.get(href);
+    if (!entry) {
+      entry = { sheet: null, error: false, promise: null };
+      entry.promise = fetch(href)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.text();
+        })
+        .then(async (cssText) => {
+          const sheet = new CSSStyleSheet();
+          await sheet.replace(cssText);
+          entry.sheet = sheet;
+          return sheet;
+        })
+        .catch(() => {
+          entry.error = true;
+          return null;
+        });
+      _styleSheetCache.set(href, entry);
+    }
+
+    if (entry.error) {
+      return html`<link rel="stylesheet" href="${href}">`;
+    }
+
+    if (entry.sheet) {
+      const currentSheets = root.adoptedStyleSheets || [];
+      if (!currentSheets.includes(entry.sheet)) {
+        root.adoptedStyleSheets = [...currentSheets, entry.sheet];
+      }
+      return html``;
+    }
+
+    // While the shared CSSStyleSheet is fetching, attach via promise & render <link> temporarily to prevent FOUC
+    entry.promise.then((sheet) => {
+      if (sheet && this.isConnected && this.shadowRoot) {
+        const sheets = this.shadowRoot.adoptedStyleSheets || [];
+        if (!sheets.includes(sheet)) {
+          this.shadowRoot.adoptedStyleSheets = [...sheets, sheet];
+        }
+        this.requestUpdate();
+      }
+    });
+
+    return html`<link rel="stylesheet" href="${href}">`;
+  }
+
+  /**
+   * Preserves standard Home Assistant wrapper keys (`view_layout`, `layout_options`, `grid_options`,
+   * `visibility`, `card_mod`, `type`) when card editors emit cleaned configurations.
+   * @param {Object} rawConfig - Original configuration object
+   * @param {Object} cleanedConfig - Cleaned configuration object
+   * @returns {Object} The cleaned configuration with standard keys preserved
+   * @protected
+   */
+  _preserveStandardKeys(rawConfig, cleanedConfig) {
+    if (!rawConfig || !cleanedConfig) return cleanedConfig;
+    STANDARD_HA_KEYS.forEach((key) => {
+      if (rawConfig[key] !== undefined && cleanedConfig[key] === undefined) {
+        cleanedConfig[key] = rawConfig[key];
+      }
+    });
+    return cleanedConfig;
   }
 
   /**

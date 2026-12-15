@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
 
@@ -62,7 +62,10 @@ class CalendarListCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The calendar-list-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("calendar-list-card-editor")) {
+      await import(`./calendar-list-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("calendar-list-card-editor");
   }
 

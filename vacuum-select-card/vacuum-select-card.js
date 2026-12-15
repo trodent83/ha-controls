@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -46,7 +46,10 @@ class VacuumSelectCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The vacuum-select-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("vacuum-select-card-editor")) {
+      await import(`./vacuum-select-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("vacuum-select-card-editor");
   }
 
@@ -268,7 +271,9 @@ class VacuumSelectCard extends HAControlBase {
 }
 
 // Register custom element
-customElements.define("vacuum-select-card", VacuumSelectCard);
+if (!customElements.get("vacuum-select-card")) {
+  customElements.define("vacuum-select-card", VacuumSelectCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "vacuum-select-card",

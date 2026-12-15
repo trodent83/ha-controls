@@ -1,4 +1,4 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -338,6 +338,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
+        if (typeof ent !== 'object' || ent === null) return ent;
         const e = {};
         if (ent.entity !== undefined) e.entity = ent.entity;
         if (ent.name !== undefined) e.name = ent.name;
@@ -371,6 +372,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
       });
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -695,4 +697,6 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
   }
 }
 
-customElements.define("multi-property-card-editor", MultiPropertyCardEditor);
+if (!customElements.get("multi-property-card-editor")) {
+  customElements.define("multi-property-card-editor", MultiPropertyCardEditor);
+}

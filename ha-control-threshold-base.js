@@ -1,4 +1,4 @@
-import { HAControlBase, html, css } from "./ha-control-base.js?v=0.7.1";
+import { HAControlBase, html, css } from "./ha-control-base.js?v=0.8.0";
 
 export { html, css };
 

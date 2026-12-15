@@ -1,4 +1,4 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -26,7 +26,10 @@ class ProgressBarFeature extends HAControlThresholdBase {
   get translationPath() { return "/local/ha-controls/feature-renderer-card/translations"; }
   get translationVersion() { return VERSION; }
 
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("progress-bar-feature-editor")) {
+      await import(`./progress-bar-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("progress-bar-feature-editor");
   }
 
@@ -99,7 +102,9 @@ class ProgressBarFeature extends HAControlThresholdBase {
   }
 }
 
-customElements.define("progress-bar-feature", ProgressBarFeature);
+if (!customElements.get("progress-bar-feature")) {
+  customElements.define("progress-bar-feature", ProgressBarFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

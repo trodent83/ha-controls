@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
 
@@ -58,9 +58,12 @@ function getConditionLabel(cond) {
 
 function getYYYYMMDD(dt) {
   if (!dt) return "";
-  if (typeof dt === "string") return dt.substring(0, 10);
+  if (typeof dt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dt.trim())) {
+    return dt.trim();
+  }
   try {
     const d = new Date(dt);
+    if (Number.isNaN(d.getTime())) return "";
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const dayVal = String(d.getDate()).padStart(2, "0");
@@ -96,7 +99,10 @@ class WeatherGridCard extends HAControlBase {
   /**
    * Returns Lovelace visual editor config element.
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("weather-grid-card-editor")) {
+      await import(`./weather-grid-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("weather-grid-card-editor");
   }
 
@@ -110,6 +116,7 @@ class WeatherGridCard extends HAControlBase {
     this._fetching = false;
     this._selectedDay = null;
     this._useSubscription = true;
+    this._subToken = 0;
   }
 
   /**
@@ -146,19 +153,21 @@ class WeatherGridCard extends HAControlBase {
   }
 
   _unsubscribeForecasts() {
+    this._subToken = (this._subToken || 0) + 1;
     if (this._dailySub) {
-      this._dailySub.then(unsub => unsub()).catch(() => {});
+      this._dailySub.then(unsub => typeof unsub === 'function' && unsub()).catch(() => {});
       this._dailySub = null;
     }
     if (this._hourlySub) {
-      this._hourlySub.then(unsub => unsub()).catch(() => {});
+      this._hourlySub.then(unsub => typeof unsub === 'function' && unsub()).catch(() => {});
       this._hourlySub = null;
     }
   }
 
   async _subscribeForecasts() {
     this._unsubscribeForecasts();
-    if (!this.hass || !this.config?.entity) return;
+    const token = this._subToken;
+    if (!this.hass || !this.config?.entity || !this.isConnected) return;
     const entityId = this.config.entity;
 
     // Check entity attributes fallback immediately before waiting for WebSocket subscription updates
@@ -177,6 +186,7 @@ class WeatherGridCard extends HAControlBase {
     try {
       const dailySubPromise = this.hass.connection.subscribeMessage(
         (update) => {
+          if (token !== this._subToken) return;
           if (update && update.forecast) {
             this._forecast = update.forecast;
             this.requestUpdate();
@@ -189,8 +199,13 @@ class WeatherGridCard extends HAControlBase {
         }
       );
       this._dailySub = dailySubPromise;
-      await dailySubPromise;
+      const dailyUnsub = await dailySubPromise;
+      if (token !== this._subToken || !this.isConnected) {
+        if (typeof dailyUnsub === 'function') dailyUnsub();
+        return;
+      }
     } catch (e) {
+      if (token !== this._subToken) return;
       console.warn("Could not subscribe to daily forecast. Falling back to service call.", e);
       this._dailySub = null;
       this._useSubscription = false;
@@ -201,6 +216,7 @@ class WeatherGridCard extends HAControlBase {
     try {
       const hourlySubPromise = this.hass.connection.subscribeMessage(
         (update) => {
+          if (token !== this._subToken) return;
           if (update && update.forecast) {
             this._hourlyForecast = update.forecast;
             this.requestUpdate();
@@ -213,10 +229,15 @@ class WeatherGridCard extends HAControlBase {
         }
       );
       this._hourlySub = hourlySubPromise;
-      await hourlySubPromise;
+      const hourlyUnsub = await hourlySubPromise;
+      if (token !== this._subToken || !this.isConnected) {
+        if (typeof hourlyUnsub === 'function') hourlyUnsub();
+      }
     } catch (e) {
-      console.warn("Could not subscribe to hourly forecast.", e);
-      this._hourlySub = null;
+      if (token === this._subToken) {
+        console.warn("Could not subscribe to hourly forecast.", e);
+        this._hourlySub = null;
+      }
     }
   }
 
@@ -678,5 +699,9 @@ class WeatherGridCardDialog extends HAControlBase {
   }
 }
 
-customElements.define("weather-grid-card-dialog", WeatherGridCardDialog);
-customElements.define("weather-grid-card", WeatherGridCard);
+if (!customElements.get("weather-grid-card-dialog")) {
+  customElements.define("weather-grid-card-dialog", WeatherGridCardDialog);
+}
+if (!customElements.get("weather-grid-card")) {
+  customElements.define("weather-grid-card", WeatherGridCard);
+}

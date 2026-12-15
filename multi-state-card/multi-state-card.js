@@ -1,10 +1,11 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.43';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.44';
 
 /**
  * MultiStateCard
@@ -46,7 +47,10 @@ class MultiStateCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The multi-state-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("multi-state-card-editor")) {
+      await import(`./multi-state-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("multi-state-card-editor");
   }
 
@@ -68,11 +72,12 @@ class MultiStateCard extends HAControlBase {
   _evalExpression(expr, stateObj) {
     if (!expr) return undefined;
     try {
-      const hass = this.hass;
-      const entity = stateObj;
-      const state = stateObj?.state;
-      const attributes = stateObj?.attributes || {};
-      return eval(expr);
+      return evaluateExpression(expr, {
+        hass: this.hass,
+        entity: stateObj,
+        state: stateObj?.state,
+        attributes: stateObj?.attributes || {}
+      });
     } catch (e) {
       console.error("[MultiStateCard] Error evaluating expression:", expr, e);
       return undefined;
@@ -147,10 +152,10 @@ class MultiStateCard extends HAControlBase {
           return html`<div class="multi-state-entity">
             <div
               class="btn ${applyUnavailableStyle ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
-              @click="${() => this._runAction(entConf, 'tap')}"
-              @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold'); }}"
+              @click="${() => this._runAction(entConf, 'tap', isDisabled)}"
+              @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold', isDisabled); }}"
             >
-              ${(entConf.features && Array.isArray(entConf.features)) ? html`
+              ${(typeof entConf === 'object' && entConf?.features && Array.isArray(entConf.features)) ? html`
                 <div class="features-container">
                   ${entConf.features.filter(featureConfig => {
             if (featureConfig.condition) {
@@ -182,7 +187,8 @@ class MultiStateCard extends HAControlBase {
    * @param {string} actionType - Trigger mode ('tap' or 'hold')
    * @private
    */
-  _runAction(item, actionType) {
+  _runAction(item, actionType, isDisabled = false) {
+    if (isDisabled || !item || typeof item !== 'object') return;
     const actionConfig = actionType === 'hold' ? item.hold_action : item.tap_action;
     if (!actionConfig || actionConfig.action === "none") return;
 
@@ -221,7 +227,9 @@ class MultiStateCard extends HAControlBase {
   }
 }
 
-customElements.define("multi-state-card", MultiStateCard);
+if (!customElements.get("multi-state-card")) {
+  customElements.define("multi-state-card", MultiStateCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "multi-state-card",

@@ -61,5 +61,11 @@
   "yesterday": "Yesterday",
   "due_in_days": "In {days} days",
   "overdue_by_1_day": "1 day ago",
-  "overdue_by_days": "{days} days ago"
+  "overdue_by_days": "{days} days ago",
+  "all_day": "All Day",
+  "refresh": "Refresh",
+  "refresh_desc": "Refresh calendar events",
+  "clean": "Clean Config",
+  "general": "General",
+  "reset": "Reset"
 }

@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.33';
 
@@ -32,20 +32,18 @@ export class FeatureRendererEditorCard extends HAControlBase {
     if (this._tag !== editorTag) {
       this._tag = editorTag;
       if (customElements.get(editorTag)) {
-        this._el = document.createElement(editorTag);
-        this._el.addEventListener("config-changed", (e) => {
-          e.stopPropagation();
-          const updatedConfig = { ...e.detail.config };
-          // Preserve the feature's visibility condition value
-          if (this.config.condition !== undefined) {
-            updatedConfig.condition = this.config.condition;
-          }
-          this.dispatchEvent(new CustomEvent("config-changed", {
-            detail: { config: updatedConfig }
-          }));
-        });
+        this._mountSubEditor(editorTag);
       } else {
         this._el = null;
+        const featureCls = customElements.get(tag);
+        if (featureCls && typeof featureCls.getConfigElement === "function") {
+          Promise.resolve(featureCls.getConfigElement()).then(() => {
+            if (this._tag === editorTag && customElements.get(editorTag)) {
+              this._mountSubEditor(editorTag);
+              this.requestUpdate();
+            }
+          }).catch(() => {});
+        }
       }
     }
     if (this._el) {
@@ -64,6 +62,20 @@ export class FeatureRendererEditorCard extends HAControlBase {
         style="display: block; margin-top: 12px; width: 100%;"
       ></ha-input>
     `;
+  }
+
+  _mountSubEditor(editorTag) {
+    this._el = document.createElement(editorTag);
+    this._el.addEventListener("config-changed", (e) => {
+      e.stopPropagation();
+      const updatedConfig = { ...e.detail.config };
+      if (this.config.condition !== undefined) {
+        updatedConfig.condition = this.config.condition;
+      }
+      this.dispatchEvent(new CustomEvent("config-changed", {
+        detail: { config: updatedConfig }
+      }));
+    });
   }
 
   /**

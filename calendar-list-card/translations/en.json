@@ -62,5 +62,14 @@
   "separator_mode": "Separator Mode",
   "separator_mode_day": "Day Boundary",
   "separator_mode_week": "Week Boundary",
-  "separator_mode_month": "Month Boundary"
+  "separator_mode_month": "Month Boundary",
+  "add_feature": "Add Feature",
+  "clean": "Clean Config",
+  "features": "Features",
+  "general": "General",
+  "reset": "Reset",
+  "rules": "Filters & Rules",
+  "show_finished_events": "Show Finished Events",
+  "icon_color": "Icon Color",
+  "show_icon": "Show Icon"
 }

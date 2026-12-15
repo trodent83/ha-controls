@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading
@@ -81,6 +81,7 @@ class WeatherGridCardEditor extends HAControlBase {
     addIfDiff("max_days", 7);
     if (this._config.warning_entity !== undefined) cleaned.warning_entity = this._config.warning_entity;
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -173,4 +174,6 @@ class WeatherGridCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("weather-grid-card-editor", WeatherGridCardEditor);
+if (!customElements.get("weather-grid-card-editor")) {
+  customElements.define("weather-grid-card-editor", WeatherGridCardEditor);
+}

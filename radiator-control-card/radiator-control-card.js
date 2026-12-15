@@ -1,4 +1,4 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -53,6 +53,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
     if (this.config?.sensor_entity) entities.add(this.config.sensor_entity);
     if (this.config?.select_entity) entities.add(this.config.select_entity);
     if (this.config?.timer_entity) entities.add(this.config.timer_entity);
+    if (this.config?.door_sensor_entity) entities.add(this.config.door_sensor_entity);
     entities.add(this.config?.dehumidifier_entity || 'switch.dehumidifier_power_control');
     entities.add(this.config?.dehumidifier_run_time_entity || 'input_number.dehumidifier_run_time');
     entities.add(this.config?.dehumidifier_threshold_entity || 'input_number.dehumidifier_cleaning_threshold');
@@ -71,7 +72,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
    * @static
    * @returns {HTMLElement} The radiator-control-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("radiator-control-card-editor")) {
+      await import(`./radiator-control-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("radiator-control-card-editor");
   }
 
@@ -122,10 +126,22 @@ class RadiatorControlCard extends HAControlThresholdBase {
    * @private
    */
   _startTimer() {
+    if (!this._visibilityHandler && typeof document !== "undefined") {
+      this._visibilityHandler = () => {
+        if (document.hidden) {
+          this._clearTickInterval();
+        } else if (this.hass && this.config?.timer_entity && this.hass.states[this.config.timer_entity]?.state === "active") {
+          this._startTimer();
+          this.requestUpdate();
+        }
+      };
+      document.addEventListener("visibilitychange", this._visibilityHandler);
+    }
+    if (typeof document !== "undefined" && document.hidden) return;
     if (this._interval) return;
     this._lastTimerFormatted = null;
     this._interval = setInterval(() => {
-      if (!this.hass || !this.config?.timer_entity) return;
+      if (!this.hass || !this.config?.timer_entity || (typeof document !== "undefined" && document.hidden)) return;
       const timerState = this.hass.states[this.config.timer_entity];
       const formatted = this._formatTimer(timerState);
       if (formatted !== this._lastTimerFormatted) {
@@ -135,15 +151,23 @@ class RadiatorControlCard extends HAControlThresholdBase {
     }, 1000);
   }
 
+  _clearTickInterval() {
+    if (this._interval) {
+      clearInterval(this._interval);
+      this._interval = null;
+    }
+  }
+
   /**
    * Destroys ticking rendering interval timers when paused or inactive.
    * 
    * @private
    */
   _stopTimer() {
-    if (this._interval) {
-      clearInterval(this._interval);
-      this._interval = null;
+    this._clearTickInterval();
+    if (this._visibilityHandler && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._visibilityHandler);
+      this._visibilityHandler = null;
     }
   }
 
@@ -153,6 +177,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopTimer();
+    if (this._holdTimer) {
+      clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+    }
   }
 
   /**
@@ -392,6 +420,8 @@ class RadiatorControlCard extends HAControlThresholdBase {
 
     const runTime = runTimeState ? parseFloat(runTimeState.state) : 0;
     const threshold = thresholdState ? parseFloat(thresholdState.state) : 6;
+    const doorSensorEntity = this.config.door_sensor_entity;
+    const isDoorOpen = doorSensorEntity ? this.hass.states[doorSensorEntity]?.state === 'on' : false;
 
     return html`
       ${this.renderStyle('radiator-control-card.css')}
@@ -402,9 +432,17 @@ class RadiatorControlCard extends HAControlThresholdBase {
             <ha-icon class="title-icon ${isHeating ? 'heating' : ''}" icon="mdi:radiator"></ha-icon>
             <span>${this.config.name || "Radiator"}</span>
           </div>
-          <div class="temp-badge" style="color: ${badgeColor};">
-            <ha-icon icon="mdi:thermometer"></ha-icon>
-            <span>${currentTempText}</span>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            ${isDoorOpen ? html`
+              <div class="temp-badge" style="color: var(--error-color, #f44336);">
+                <ha-icon icon="mdi:door-open"></ha-icon>
+                <span>${this._localize('door_open') !== 'door_open' ? this._localize('door_open') : 'Door Open'}</span>
+              </div>
+            ` : ''}
+            <div class="temp-badge" style="color: ${badgeColor};">
+              <ha-icon icon="mdi:thermometer"></ha-icon>
+              <span>${currentTempText}</span>
+            </div>
           </div>
         </div>
 
@@ -489,7 +527,9 @@ class RadiatorControlCard extends HAControlThresholdBase {
   }
 }
 
-customElements.define("radiator-control-card", RadiatorControlCard);
+if (!customElements.get("radiator-control-card")) {
+  customElements.define("radiator-control-card", RadiatorControlCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

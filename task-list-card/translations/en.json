@@ -56,5 +56,9 @@
   "postpone": "Postpone Task",
   "clear_due_date": "Clear Due Date",
   "cancel": "Cancel",
-  "hold_action": "Hold Action"
+  "hold_action": "Hold Action",
+  "clean": "Clean Config",
+  "general": "General",
+  "reset": "Reset",
+  "rules": "Filters & Rules"
 }

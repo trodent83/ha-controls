@@ -34,5 +34,6 @@
   "general": "General",
   "rooms": "Rooms",
   "clean": "Clean",
-  "reset": "Reset"
+  "reset": "Reset",
+  "no_rooms_found": "No rooms found on vacuum entity"
 }

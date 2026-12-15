@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * ImageCardFeatureEditor
@@ -137,4 +137,6 @@ class ImageCardFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("image-card-feature-editor", ImageCardFeatureEditor);
+if (!customElements.get("image-card-feature-editor")) {
+  customElements.define("image-card-feature-editor", ImageCardFeatureEditor);
+}

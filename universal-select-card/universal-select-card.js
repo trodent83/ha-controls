@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -148,8 +148,20 @@ class UniversalSelectCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The universal-select-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("universal-select-card-editor")) {
+      await import(`./universal-select-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("universal-select-card-editor");
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this._longPressTimer) {
+      clearTimeout(this._longPressTimer);
+      this._longPressTimer = null;
+    }
+    this._isHolding = false;
   }
 
   /**
@@ -159,7 +171,8 @@ class UniversalSelectCard extends HAControlBase {
    * @private
    */
   _selectOption(option) {
-    this.hass.callService("input_select", "select_option", {
+    const domain = this.config.entity.split(".")[0] === "select" ? "select" : "input_select";
+    this.hass.callService(domain, "select_option", {
       entity_id: this.config.entity,
       option: option
     });
@@ -343,7 +356,9 @@ class UniversalSelectCard extends HAControlBase {
   }
 }
 
-customElements.define("universal-select-card", UniversalSelectCard);
+if (!customElements.get("universal-select-card")) {
+  customElements.define("universal-select-card", UniversalSelectCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

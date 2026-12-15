@@ -43,5 +43,11 @@
   "unit_override": "Unit Override",
   "show_value": "Show Value",
   "show_label": "Show Label",
-  "show_icons": "Show Icons"
+  "show_icons": "Show Icons",
+  "add_feature": "Add Feature",
+  "clean": "Clean Config",
+  "entities": "Entities",
+  "features": "Features",
+  "general": "General",
+  "reset": "Reset"
 }

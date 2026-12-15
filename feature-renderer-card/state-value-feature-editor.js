@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * StateValueFeatureEditor
@@ -216,4 +216,6 @@ class StateValueFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("state-value-feature-editor", StateValueFeatureEditor);
+if (!customElements.get("state-value-feature-editor")) {
+  customElements.define("state-value-feature-editor", StateValueFeatureEditor);
+}

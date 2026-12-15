@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -306,8 +306,10 @@ class CalendarListCardEditor extends HAControlBase {
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
-        if (typeof ent === 'object') {
+        if (typeof ent === 'object' && ent !== null) {
           const e = { entity: ent.entity };
+          if (ent.name !== undefined) e.name = ent.name;
+          if (ent.color !== undefined) e.color = ent.color;
           if (ent.filters !== undefined) e.filters = ent.filters;
           return e;
         }
@@ -327,6 +329,7 @@ class CalendarListCardEditor extends HAControlBase {
 
     if (this._config.features !== undefined) cleaned.features = this._config.features;
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }

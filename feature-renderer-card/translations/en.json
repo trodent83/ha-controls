@@ -51,5 +51,10 @@
   "left": "Left",
   "center": "Center",
   "right": "Right",
-  "text_align": "Text Align"
+  "text_align": "Text Align",
+  "color": "Color",
+  "pulse": "Pulse",
+  "override_entity": "Override Entity",
+  "unrecognized_settings": "Unrecognized configuration settings: {keys}",
+  "clean_settings_desc": "You can use the Clean button below to sanitize your configuration."
 }

@@ -1,10 +1,10 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.6';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.7';
 
 /**
  * VGN/VAG API endpoint for departures using the VGN outer-network EFA endpoint.
@@ -133,7 +133,10 @@ class VGNDepartureCard extends HAControlBase {
   get translationPath() { return "/local/ha-controls/vgn-departure-card/translations"; }
   get translationVersion() { return VERSION; }
 
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("vgn-departure-card-editor")) {
+      await import(`./vgn-departure-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("vgn-departure-card-editor");
   }
 
@@ -1114,7 +1117,9 @@ class VGNDepartureCard extends HAControlBase {
   }
 }
 
-customElements.define("vgn-departure-card", VGNDepartureCard);
+if (!customElements.get("vgn-departure-card")) {
+  customElements.define("vgn-departure-card", VGNDepartureCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "vgn-departure-card",

@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 
 /**

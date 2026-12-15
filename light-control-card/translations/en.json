@@ -14,5 +14,8 @@
   "clean_settings_desc": "You can use the Clean button below to sanitize your configuration.",
   "clean": "Clean",
   "reset": "Reset",
-  "light_settings": "Light Settings"
+  "light_settings": "Light Settings",
+  "use_light_color": "Use Light Color",
+  "off": "Off",
+  "on": "On"
 }

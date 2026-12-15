@@ -1,10 +1,11 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.7.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.46';
 
 /**
  * MultiPropertyCard
@@ -47,7 +48,10 @@ class MultiPropertyCard extends HAControlThresholdBase {
    * @static
    * @returns {HTMLElement} The multi-property-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("multi-property-card-editor")) {
+      await import(`./multi-property-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("multi-property-card-editor");
   }
 
@@ -97,12 +101,12 @@ class MultiPropertyCard extends HAControlThresholdBase {
       ${this.config.entities
         .filter(entConf => {
           const entityId = typeof entConf === 'string' ? entConf : entConf?.entity;
+          const cond = typeof entConf === 'object' ? entConf?.condition : null;
 
           if (!entityId) {
-            if (typeof entConf === 'object' && entConf.condition) {
+            if (cond) {
               try {
-                const hass = this.hass;
-                return eval(entConf.condition);
+                return Boolean(evaluateExpression(cond, { hass: this.hass }));
               } catch (e) {
                 return false;
               }
@@ -111,23 +115,27 @@ class MultiPropertyCard extends HAControlThresholdBase {
           }
 
           const stateObj = this.hass?.states[entityId];
-          if (!stateObj) return false;
+          if (!stateObj && this.config.show_unavailable !== true) return false;
 
-          if (typeof entConf === 'object' && entConf.condition) {
+          if (cond) {
             try {
-              const hass = this.hass;
-              const entity = stateObj;
-              const state = stateObj.state;
-              const attributes = stateObj.attributes;
-              return eval(entConf.condition);
+              return Boolean(evaluateExpression(cond, {
+                hass: this.hass,
+                entity: stateObj,
+                state: stateObj?.state,
+                attributes: stateObj?.attributes || {}
+              }));
             } catch (e) {
               console.error("Error evaluating condition for", entityId, e);
               return false;
             }
           }
 
+          if (this.config.show_unavailable === true) return true;
+          if (!stateObj) return false;
+
           const attr = typeof entConf === 'object' ? entConf.attribute : null;
-          const val = attr ? stateObj.attributes[attr] : stateObj.state;
+          const val = attr ? stateObj.attributes?.[attr] : stateObj.state;
 
           const isUnavailable =
             val === undefined ||
@@ -136,50 +144,49 @@ class MultiPropertyCard extends HAControlThresholdBase {
             String(val).toLowerCase() === 'unknown' ||
             String(val).toLowerCase() === 'none';
 
-          if (this.config.show_unavailable === true) return true;
-
           return !isUnavailable;
         })
         .map(entConf => {
-          const entityId = typeof entConf === 'string' ? entConf : entConf.entity;
+          const confObj = typeof entConf === 'object' && entConf !== null ? entConf : { entity: entConf };
+          const entityId = confObj.entity;
           const stateObj = entityId ? this.hass.states[entityId] : null;
 
           const domain = (entityId && entityId.includes('.')) ? entityId.split('.')[0] : 'unknown';
 
           let state;
           if (stateObj) {
-            state = entConf.attribute ? stateObj?.attributes[entConf.attribute] : stateObj?.state;
-          } else if (typeof entConf === 'object' && entConf.value !== undefined) {
-            state = entConf.value;
+            state = confObj.attribute ? stateObj?.attributes?.[confObj.attribute] : stateObj?.state;
+          } else if (confObj.value !== undefined) {
+            state = confObj.value;
           }
           const isUnavailable = entityId ? (!stateObj || state === 'unavailable' || state === 'unknown' || state === undefined || state === null) : false;
           const deviceClass = stateObj?.attributes?.device_class;
 
-          const matchColor = this._getMatchedProperty(state, entConf.thresholds, 'color');
-          const matchAnim = this._getMatchedProperty(state, entConf.thresholds, 'animation');
-          const finalColor = isUnavailable ? 'var(--disabled-text-color)' : (matchColor !== null ? (matchColor || 'var(--primary-text-color)') : (entConf.color || 'var(--primary-text-color)'));
-          const finalAnim = matchAnim !== null ? matchAnim : (entConf.animation || '');
+          const matchColor = this._getMatchedProperty(state, confObj.thresholds, 'color');
+          const matchAnim = this._getMatchedProperty(state, confObj.thresholds, 'animation');
+          const finalColor = isUnavailable ? 'var(--disabled-text-color)' : (matchColor !== null ? (matchColor || 'var(--primary-text-color)') : (confObj.color || 'var(--primary-text-color)'));
+          const finalAnim = matchAnim !== null ? matchAnim : (confObj.animation || '');
 
-          const icon = entConf.icon || stateObj?.attributes?.icon || this._getFallbackIcon(domain, deviceClass);
-          const unit = entConf.unit !== undefined ? entConf.unit : stateObj?.attributes?.unit_of_measurement || '';
+          const icon = confObj.icon || stateObj?.attributes?.icon || this._getFallbackIcon(domain, deviceClass);
+          const unit = confObj.unit !== undefined ? confObj.unit : stateObj?.attributes?.unit_of_measurement || '';
 
           let labelStyle = "";
-          if (entConf.label_font_size) {
-            const size = entConf.label_font_size;
+          if (confObj.label_font_size) {
+            const size = confObj.label_font_size;
             labelStyle += `font-size: ${isNaN(size) ? size : size + 'px'};`;
           }
-          if (entConf.label_bold) labelStyle += `font-weight: bold;`;
+          if (confObj.label_bold) labelStyle += `font-weight: bold;`;
 
-          const hasFeatures = Array.isArray(entConf.features) && entConf.features.length > 0;
-          const showValue = entConf.show_value !== undefined ? entConf.show_value : (hasFeatures ? false : this.config.show_value);
-          const showLabel = entConf.show_label !== undefined ? entConf.show_label : (hasFeatures ? false : this.config.show_label);
-          const showIcon = entConf.show_icon !== undefined ? entConf.show_icon : (hasFeatures ? false : this.config.show_icon);
+          const hasFeatures = Array.isArray(confObj.features) && confObj.features.length > 0;
+          const showValue = confObj.show_value !== undefined ? confObj.show_value : (hasFeatures ? false : this.config.show_value);
+          const showLabel = confObj.show_label !== undefined ? confObj.show_label : (hasFeatures ? false : this.config.show_label);
+          const showIcon = confObj.show_icon !== undefined ? confObj.show_icon : (hasFeatures ? false : this.config.show_icon);
 
           return html`
             <div class="btn ${isUnavailable ? 'is-unavailable' : ''} ${hasFeatures ? 'has-features' : ''}" 
                 style="color: ${finalColor};" 
-                @click="${() => this._runAction(entConf, 'tap')}"
-                @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold'); }}">
+                @click="${() => this._runAction(confObj, 'tap')}"
+                @contextmenu="${(e) => { e.preventDefault(); this._runAction(confObj, 'hold'); }}">
               
               ${showIcon !== false ? html`<ha-icon .icon="${icon}" class="${finalAnim}"></ha-icon>` : ''}
 
@@ -187,7 +194,7 @@ class MultiPropertyCard extends HAControlThresholdBase {
                 <div class="info-container">
                   ${showLabel ? html`
                     <div class="label" style="${labelStyle}">
-                      ${entConf.name || this._getEntityName(stateObj, entityId) || ''}
+                      ${confObj.name || this._getEntityName(stateObj, entityId) || ''}
                     </div>
                   ` : ''}
                   ${showValue ? html`
@@ -201,14 +208,15 @@ class MultiPropertyCard extends HAControlThresholdBase {
 
               ${hasFeatures ? html`
                 <div class="features-container">
-                  ${entConf.features.filter(featureConfig => {
+                  ${confObj.features.filter(featureConfig => {
             if (featureConfig.condition) {
               try {
-                const hass = this.hass;
-                const entity = stateObj;
-                const state = stateObj?.state;
-                const attributes = stateObj?.attributes;
-                return eval(featureConfig.condition);
+                return Boolean(evaluateExpression(featureConfig.condition, {
+                  hass: this.hass,
+                  entity: stateObj,
+                  state: stateObj?.state,
+                  attributes: stateObj?.attributes || {}
+                }));
               } catch (e) {
                 console.error("Error evaluating condition for feature", featureConfig, e);
                 return false;
@@ -241,8 +249,19 @@ class MultiPropertyCard extends HAControlThresholdBase {
    * @private
    */
   _runAction(item, actionType) {
+    if (!item || typeof item !== 'object') return;
     const actionConfig = actionType === 'hold' ? item.hold_action : item.tap_action;
     if (!actionConfig || actionConfig.action === "none") return;
+
+    if (actionConfig.action === "fire-dom-event") {
+      this.dispatchEvent(new CustomEvent("ll-custom", {
+        detail: actionConfig,
+        bubbles: true,
+        composed: true
+      }));
+      return;
+    }
+
     this.dispatchEvent(new CustomEvent("hass-action", {
       detail: { config: item, action: actionType },
       bubbles: true, composed: true,
@@ -270,7 +289,9 @@ class MultiPropertyCard extends HAControlThresholdBase {
   }
 }
 
-customElements.define("multi-property-card", MultiPropertyCard);
+if (!customElements.get("multi-property-card")) {
+  customElements.define("multi-property-card", MultiPropertyCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "multi-property-card",

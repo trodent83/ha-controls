@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -265,6 +265,7 @@ class CalendarGridCardEditor extends HAControlBase {
       });
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -815,4 +816,6 @@ class CalendarGridCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("calendar-grid-card-editor", CalendarGridCardEditor);
+if (!customElements.get("calendar-grid-card-editor")) {
+  customElements.define("calendar-grid-card-editor", CalendarGridCardEditor);
+}

@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -164,6 +164,7 @@ class FitGridLayoutEditor extends HAControlBase {
       cleaned.cards = this._config.cards;
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -286,4 +287,6 @@ class FitGridLayoutEditor extends HAControlBase {
   }
 }
 
-customElements.define("fit-grid-layout-editor", FitGridLayoutEditor);
+if (!customElements.get("fit-grid-layout-editor")) {
+  customElements.define("fit-grid-layout-editor", FitGridLayoutEditor);
+}

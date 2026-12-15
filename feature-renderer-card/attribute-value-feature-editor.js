@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.7.1";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * AttributeValueFeatureEditor
@@ -217,4 +217,6 @@ class AttributeValueFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("attribute-value-feature-editor", AttributeValueFeatureEditor);
+if (!customElements.get("attribute-value-feature-editor")) {
+  customElements.define("attribute-value-feature-editor", AttributeValueFeatureEditor);
+}
