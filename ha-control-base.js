@@ -5,6 +5,9 @@ export const css = LitElement.prototype.css;
 // Global translation cache shared across card instances to prevent duplicate HTTP requests
 const translationCache = {};
 
+// Global constructable CSSStyleSheet cache shared across shadow-DOM card instances
+const _styleSheetCache = new Map();
+
 // Standard Home Assistant wrapper metadata config keys that should always be allowed
 const STANDARD_HA_KEYS = new Set([
   "type",
@@ -38,13 +41,18 @@ export class HAControlBase extends LitElement {
   }
 
   _getWatchedEntities(config) {
-    if (this._watchedEntities) return this._watchedEntities;
+    if (this._watchedEntities && (!this.stateObj?.entity_id || this._watchedEntities.includes(this.stateObj.entity_id))) {
+      return this._watchedEntities;
+    }
 
     const entities = new Set();
     if (this.stateObj?.entity_id) {
       entities.add(this.stateObj.entity_id);
     }
-    if (!config) return Array.from(entities);
+    if (!config) {
+      this._watchedEntities = Array.from(entities);
+      return this._watchedEntities;
+    }
 
     const entityRegex = /(?:^|['"/\s(\[{])([a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+)(?:$|['"/\s)\]}])/g;
 
@@ -55,7 +63,7 @@ export class HAControlBase extends LitElement {
         entityRegex.lastIndex = 0;
         while ((match = entityRegex.exec(obj)) !== null) {
           const parts = match[1].split('.');
-          if (parts.length === 2 && /^(light|switch|sensor|binary_sensor|input_select|input_number|input_text|input_boolean|media_player|climate|vacuum|timer|weather|todo|person|device_tracker|group|automation|script|scene|notify|number|select|update|button)$/.test(parts[0])) {
+          if (parts.length === 2 && /^(light|switch|sensor|binary_sensor|input_select|input_number|input_text|input_boolean|media_player|climate|vacuum|timer|weather|todo|person|device_tracker|group|automation|script|scene|notify|number|select|update|button|calendar|cover|fan|lock|camera|sun|alarm_control_panel|water_heater|humidifier|valve|remote|input_datetime|counter|schedule|event|siren|image)$/.test(parts[0])) {
             entities.add(match[1]);
           }
         }
@@ -87,18 +95,20 @@ export class HAControlBase extends LitElement {
    * @returns {boolean} True if the control should update and re-render, false otherwise
    */
   shouldUpdate(changedProps) {
+    if (changedProps.has('config') || changedProps.has('stateObj')) {
+      this._watchedEntities = null;
+    }
+
     // If any property other than 'hass' changed, we must update
     const hasOtherChanges = Array.from(changedProps.keys()).some(key => key !== 'hass');
     if (hasOtherChanges) {
-      if (changedProps.has('config') || changedProps.has('stateObj')) {
-        this._watchedEntities = null;
-      }
       return true;
     }
 
     if (changedProps.has('hass')) {
       const oldHass = changedProps.get('hass');
       if (!oldHass || !this.hass || !this.config) return true;
+      if (oldHass.language !== this.hass.language) return true;
 
       const watched = this._getWatchedEntities(this.config);
       let hasChanges = false;
@@ -143,12 +153,12 @@ export class HAControlBase extends LitElement {
   }
 
   /**
-   * Invoked after the element has updated.
+   * Invoked before the element updates and renders.
    * Tracks active language modifications and initiates translations updates.
    * @param {Map} changedProps - Map of changed properties
    */
-  updated(changedProps) {
-    super.updated(changedProps);
+  willUpdate(changedProps) {
+    super.willUpdate(changedProps);
     // Check if hass is defined and changed
     if (!changedProps.has('hass') || !this.hass) return;
 
@@ -161,24 +171,39 @@ export class HAControlBase extends LitElement {
 
   /**
    * Loads translations for the specified language.
-   * Combines parallel resource fetching and cache storage.
+   * Combines parallel resource fetching and cache storage with de-duplicated shared Promises.
    * @param {string} lang - The language code
    * @async
    */
   async _loadTranslations(lang) {
     if (!this.translationPath) return;
+    if (!lang || typeof lang !== 'string') lang = 'en';
 
     this._loadedLang = lang;
     this._translationsLoaded = false;
 
-    // Check module level cache first to prevent duplicate fetches across instances
     const cacheKey = `${this.translationPath}_${lang}`;
     if (translationCache[cacheKey]) {
-      const cached = translationCache[cacheKey];
-      this._strings = cached.strings;
-      this._fallbackStrings = cached.fallback;
+      const entry = translationCache[cacheKey];
+      if (entry instanceof Promise) {
+        try {
+          const cached = await entry;
+          if (this._loadedLang === lang) {
+            this._strings = cached.strings;
+            this._fallbackStrings = cached.fallback;
+            this._translationsLoaded = true;
+            this.requestUpdate();
+          }
+        } catch (e) {
+          console.error(`[HAControlBase] Error awaiting shared translation promise:`, e);
+        }
+        return;
+      }
+      
+      // If it's already resolved data, assign it synchronously
+      this._strings = entry.strings;
+      this._fallbackStrings = entry.fallback;
       this._translationsLoaded = true;
-      this.requestUpdate();
       return;
     }
 
@@ -190,53 +215,66 @@ export class HAControlBase extends LitElement {
       languagesToTry.push('en');
     }
 
-    // Fetch all translation candidate files in parallel
-    const fetchPromises = languagesToTry.map(async (l) => {
-      try {
-        const response = await fetch(`${this.translationPath}/${l}.json?v=${this.translationVersion}`);
-        if (response.ok) {
-          const json = await response.json();
-          return { lang: l, json };
-        }
-      } catch (e) {
-        console.error(`[HAControlBase] Error loading translation for '${l}':`, e);
-      }
-      return null;
-    });
-
-    const results = await Promise.all(fetchPromises);
-
-    let primaryStringsSet = false;
-    let primaryStrings = {};
-    let fallbackStrings = {};
-
-    for (const l of languagesToTry) {
-      const match = results.find(r => r && r.lang === l);
-      if (match) {
-        if (!primaryStringsSet) {
-          if (l !== lang) {
-            console.info(`[HAControlBase] Translation for '${lang}' not found, falling back to '${l}'.`);
+    // Fetch all translation candidate files in parallel via a single shared Promise
+    const fetchPromise = (async () => {
+      const fetchPromises = languagesToTry.map(async (l) => {
+        try {
+          const response = await fetch(`${this.translationPath}/${l}.json?v=${this.translationVersion}`);
+          if (response.ok) {
+            const json = await response.json();
+            return { lang: l, json };
           }
-          primaryStrings = match.json;
-          primaryStringsSet = true;
+        } catch (e) {
+          console.error(`[HAControlBase] Error loading translation for '${l}':`, e);
         }
-        if (l === 'en') {
-          fallbackStrings = match.json;
+        return null;
+      });
+
+      const results = await Promise.all(fetchPromises);
+
+      let primaryStringsSet = false;
+      let primaryStrings = {};
+      let fallbackStrings = {};
+
+      for (const l of languagesToTry) {
+        const match = results.find(r => r && r.lang === l);
+        if (match) {
+          if (!primaryStringsSet) {
+            if (l !== lang) {
+              console.info(`[HAControlBase] Translation for '${lang}' not found, falling back to '${l}'.`);
+            }
+            primaryStrings = match.json;
+            primaryStringsSet = true;
+          }
+          if (l === 'en') {
+            fallbackStrings = match.json;
+          }
         }
       }
+
+      const resolvedData = {
+        strings: primaryStrings,
+        fallback: fallbackStrings
+      };
+
+      // Store the resolved data in the cache to overwrite the promise
+      translationCache[cacheKey] = resolvedData;
+      return resolvedData;
+    })();
+
+    translationCache[cacheKey] = fetchPromise;
+
+    try {
+      const cached = await fetchPromise;
+      if (this._loadedLang === lang) {
+        this._strings = cached.strings;
+        this._fallbackStrings = cached.fallback;
+        this._translationsLoaded = true;
+        this.requestUpdate();
+      }
+    } catch (e) {
+      console.error(`[HAControlBase] Error loading translations:`, e);
     }
-
-    this._strings = primaryStrings;
-    this._fallbackStrings = fallbackStrings;
-
-    // Cache the loaded translations globally
-    translationCache[cacheKey] = {
-      strings: primaryStrings,
-      fallback: fallbackStrings
-    };
-
-    this._translationsLoaded = true;
-    this.requestUpdate();
   }
 
   /**
@@ -268,14 +306,114 @@ export class HAControlBase extends LitElement {
   }
 
   /**
-   * Renders a stylesheet link tag with automatic path resolution and cache-busting versioning.
+   * Resolves a localized display name for an entity using Home Assistant's
+   * context-aware `formatEntityName` (2026.4+ / 2026.11+) with safe fallback to `friendly_name` or `entity_id`.
+   *
+   * @param {Object|null} stateObj - Home Assistant state object
+   * @param {string} [fallbackId=""] - Fallback identifier when stateObj is missing
+   * @returns {string} Display name
+   * @protected
+   */
+  _getEntityName(stateObj, fallbackId = "") {
+    if (!stateObj) return fallbackId;
+    if (typeof this.hass?.formatEntityName === "function") {
+      try {
+        const formatted = this.hass.formatEntityName(stateObj, [{ type: "device" }, { type: "entity" }]);
+        if (formatted) return formatted;
+      } catch (e) {
+        // Fall back cleanly if hass.formatEntityName signature differs or is mocked
+      }
+    }
+    return stateObj.attributes?.friendly_name || stateObj.entity_id || fallbackId;
+  }
+
+  /**
+   * Renders or adopts a shared cached CSSStyleSheet for Shadow DOM controls, falling back to
+   * a <link> tag for light-DOM elements (`createRenderRoot() { return this; }`) or while loading.
    * @param {string} filename - The name of the CSS stylesheet file
-   * @returns {import('lit-html').TemplateResult} The stylesheet link tag template
+   * @returns {import('lit-html').TemplateResult} The stylesheet link tag template (or empty when adopted)
    */
   renderStyle(filename) {
     if (!this.translationPath) return html``;
     const basePath = this.translationPath.substring(0, this.translationPath.lastIndexOf('/'));
-    return html`<link rel="stylesheet" href="${basePath}/${filename}?v=${this.translationVersion}">`;
+    const href = `${basePath}/${filename}?v=${this.translationVersion}`;
+
+    const root = this.shadowRoot;
+    const canAdopt = Boolean(
+      root &&
+      'adoptedStyleSheets' in root &&
+      typeof CSSStyleSheet !== 'undefined' &&
+      typeof CSSStyleSheet.prototype.replace === 'function' &&
+      typeof fetch === 'function'
+    );
+
+    if (!canAdopt) {
+      return html`<link rel="stylesheet" href="${href}">`;
+    }
+
+    let entry = _styleSheetCache.get(href);
+    if (!entry) {
+      entry = { sheet: null, error: false, promise: null };
+      entry.promise = fetch(href)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.text();
+        })
+        .then(async (cssText) => {
+          const sheet = new CSSStyleSheet();
+          await sheet.replace(cssText);
+          entry.sheet = sheet;
+          return sheet;
+        })
+        .catch(() => {
+          entry.error = true;
+          return null;
+        });
+      _styleSheetCache.set(href, entry);
+    }
+
+    if (entry.error) {
+      return html`<link rel="stylesheet" href="${href}">`;
+    }
+
+    if (entry.sheet) {
+      const currentSheets = root.adoptedStyleSheets || [];
+      if (!currentSheets.includes(entry.sheet)) {
+        root.adoptedStyleSheets = [...currentSheets, entry.sheet];
+      }
+      return html``;
+    }
+
+    // While the shared CSSStyleSheet is fetching, attach via promise & render <link> temporarily to prevent FOUC
+    entry.promise.then((sheet) => {
+      if (sheet && this.isConnected && this.shadowRoot) {
+        const sheets = this.shadowRoot.adoptedStyleSheets || [];
+        if (!sheets.includes(sheet)) {
+          this.shadowRoot.adoptedStyleSheets = [...sheets, sheet];
+        }
+        this.requestUpdate();
+      }
+    });
+
+    return html`<link rel="stylesheet" href="${href}">`;
+  }
+
+  /**
+   * Preserves standard Home Assistant wrapper keys (`view_layout`, `layout_options`, `grid_options`,
+   * `visibility`, `card_mod`, `type`) when card editors emit cleaned configurations.
+   * @param {Object} rawConfig - Original configuration object
+   * @param {Object} cleanedConfig - Cleaned configuration object
+   * @returns {Object} The cleaned configuration with standard keys preserved
+   * @protected
+   */
+  _preserveStandardKeys(rawConfig, cleanedConfig) {
+    if (!rawConfig || !cleanedConfig) return cleanedConfig;
+    STANDARD_HA_KEYS.forEach((key) => {
+      if (rawConfig[key] !== undefined && cleanedConfig[key] === undefined) {
+        cleanedConfig[key] = rawConfig[key];
+      }
+    });
+    return cleanedConfig;
   }
 
   /**

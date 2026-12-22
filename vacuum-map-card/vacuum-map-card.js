@@ -1,4 +1,4 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -47,8 +47,11 @@ class VacuumMapCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The vacuum-map-card-editor configuration element
    */
-  static getConfigElement() { 
-    return document.createElement("vacuum-map-card-editor"); 
+  static async getConfigElement() {
+    if (!customElements.get("vacuum-map-card-editor")) {
+      await import(`./vacuum-map-card-editor.js?v=${VERSION}`);
+    }
+    return document.createElement("vacuum-map-card-editor");
   }
 
   _getRoomName(roomId, defaultName) {
@@ -69,10 +72,10 @@ class VacuumMapCard extends HAControlBase {
   render() {
     const vacuum = this.hass.states[this.config.vacuum_entity];
     const output = this.hass.states[this.config.output_entity];
-    
+
     // Fetch the entity tracking the active room
     const cleaningStatusEntity = this.config.currently_cleaning_entity ? this.hass.states[this.config.currently_cleaning_entity] : null;
-    
+
     // Convert state like "4.0" to integer 4
     const currentRoomBeingCleaned = cleaningStatusEntity && cleaningStatusEntity.state !== 'unknown' && cleaningStatusEntity.state !== 'unavailable'
       ? Math.floor(parseFloat(cleaningStatusEntity.state))
@@ -83,38 +86,18 @@ class VacuumMapCard extends HAControlBase {
     const isReadonly = this.config.readonly_entity && this.hass.states[this.config.readonly_entity]?.state === 'on';
     const isEditMode = this.config.edit_mode === true &&
       (this.closest('hui-card-preview') !== null || this.closest('dialog-edit-card') !== null);
-    
-    const cleanSequence = (vacuum.attributes.cleaning_sequence || "").toString().split(",").map(id => id.trim());
 
-    // Merge configuration rooms and state attribute rooms
-    const configRooms = [];
-    if (this.config.rooms && typeof this.config.rooms === 'object') {
-      for (const [id, r] of Object.entries(this.config.rooms)) {
-        if (!r.disabled) {
-          configRooms.push({
-            id: isNaN(id) ? id : parseFloat(id),
-            name: r.label || this._getRoomName(id, `Room ${id}`),
-            icon: r.icon || 'mdi:door',
-            ...r
-          });
-        }
-      }
-    }
+    const cleanSequence = (vacuum.attributes.cleaning_sequence || "").toString().split(",").map(id => id.trim());
 
     const currentMap = vacuum.attributes.selected_map;
     const allRooms = vacuum.attributes.rooms?.[currentMap] || [];
-    
+
     const combinedRoomsMap = new Map();
-    
-    // Config rooms have priority
-    configRooms.forEach(room => {
-      combinedRoomsMap.set(room.id.toString(), room);
-    });
-    
-    // Add any missing vacuum state rooms
+
+    // First, populate with state rooms from vacuum attributes
     allRooms.forEach(room => {
       const roomIdStr = room.id.toString();
-      if (!this.config.rooms?.[room.id]?.disabled && !combinedRoomsMap.has(roomIdStr)) {
+      if (!this.config.rooms?.[room.id]?.disabled) {
         combinedRoomsMap.set(roomIdStr, {
           id: room.id,
           name: this._getRoomName(room.id, room.name),
@@ -122,7 +105,24 @@ class VacuumMapCard extends HAControlBase {
         });
       }
     });
-    
+
+    // Then, merge config overrides on top, or add manual config-only rooms
+    if (this.config.rooms && typeof this.config.rooms === 'object') {
+      for (const [id, r] of Object.entries(this.config.rooms)) {
+        if (!r.disabled) {
+          const roomIdStr = id.toString();
+          const existing = combinedRoomsMap.get(roomIdStr) || {};
+          combinedRoomsMap.set(roomIdStr, {
+            ...existing,
+            id: isNaN(id) ? id : parseFloat(id),
+            name: r.label || existing.name || this._getRoomName(id, `Room ${id}`),
+            icon: r.icon || existing.icon || 'mdi:door',
+            ...r
+          });
+        }
+      }
+    }
+
     let rooms = Array.from(combinedRoomsMap.values());
 
     const sortBySequence = this.config.sort_by_sequence !== false;
@@ -145,6 +145,7 @@ class VacuumMapCard extends HAControlBase {
     const selectionColor = this.config.selection_color || 'var(--primary-color)';
     const selectionForeground = this.config.selection_foreground || 'white';
     const cleaningBlinkColor = this.config.mark_animation_background || '#4CAF50';
+    const cleaningForeground = this.config.mark_animation_foreground || 'inherit';
 
     const containerClass = `container ${isReadonly ? 'readonly' : ''} ${isEditMode ? 'edit-mode' : ''}`;
 
@@ -154,41 +155,44 @@ class VacuumMapCard extends HAControlBase {
           style="--map-height: ${mapHeight}; 
                   --selection-color: ${selectionColor}; 
                   --selection-foreground: ${selectionForeground};
-                  --cleaning-blink-color: ${cleaningBlinkColor};">
+                  --cleaning-blink-color: ${cleaningBlinkColor};
+                  --cleaning-foreground: ${cleaningForeground};">
         
         <div class="map-container">
           ${rooms.map(room => {
-            const isSelected = selectedRooms.includes(room.id);
-            const customConfig = this.config.rooms?.[room.id] || {};
-            
-            const x = customConfig.x !== undefined ? customConfig.x : 0;
-            const y = customConfig.y !== undefined ? customConfig.y : 0;
-            const w = customConfig.w !== undefined ? customConfig.w : 15;
-            const h = customConfig.h !== undefined ? customConfig.h : 15;
-            const color = customConfig.color || '';
-            const roomColorStyle = color ? `--room-color: ${color};` : '';
-            const posStyle = `left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; ${roomColorStyle}`;
+      const selectedIdx = selectedRooms.indexOf(room.id);
+      const isSelected = selectedIdx !== -1;
+      const customConfig = this.config.rooms?.[room.id] || {};
 
-            const roomIdInt = Math.floor(parseFloat(room.id));
-            const showActiveCleaning = isMarkingEnabled && currentRoomBeingCleaned !== null && currentRoomBeingCleaned === roomIdInt;
-            
-            let activeCleaningClass = '';
-            let animationClass = '';
-            if (showActiveCleaning) {
-                activeCleaningClass = 'cleaning';
-                const markingAnimation = customConfig.animation || this.config.mark_animation || 'none';
-                animationClass = markingAnimation.toLowerCase() === 'none' ? '' : markingAnimation;
-            }
-            
-            const extraShapes = Array.isArray(customConfig.shapes) ? customConfig.shapes : [];
-            
-            return html`
+      const x = customConfig.x !== undefined ? customConfig.x : 0;
+      const y = customConfig.y !== undefined ? customConfig.y : 0;
+      const w = customConfig.w !== undefined ? customConfig.w : 15;
+      const h = customConfig.h !== undefined ? customConfig.h : 15;
+      const color = customConfig.color || '';
+      const roomColorStyle = color ? `--room-color: ${color};` : '';
+      const posStyle = `left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; ${roomColorStyle}`;
+
+      const roomIdInt = Math.floor(parseFloat(room.id));
+      const showActiveCleaning = isMarkingEnabled && currentRoomBeingCleaned !== null && currentRoomBeingCleaned === roomIdInt;
+
+      let activeCleaningClass = '';
+      let animationClass = '';
+      if (showActiveCleaning) {
+        activeCleaningClass = 'cleaning';
+        const markingAnimation = customConfig.animation || this.config.mark_animation || 'none';
+        animationClass = markingAnimation.toLowerCase() === 'none' ? '' : markingAnimation;
+      }
+
+      const extraShapes = Array.isArray(customConfig.shapes) ? customConfig.shapes : [];
+
+      return html`
               <div class="room-block ${isSelected ? 'selected' : ''} ${activeCleaningClass}" 
                    data-room-id="${room.id}"
                    style="${posStyle}"
-                   @mousedown="${(e) => this._handleMouseDown(e, room.id)}"
-                   @touchstart="${(e) => this._handleMouseDown(e, room.id)}"
+                   @mousedown="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
+                   @touchstart="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
                    @click="${(e) => this._handleRoomClick(e, room.id, selectedRooms, cleanSequence, isReadonly, isEditMode)}">
+                ${isSelected ? html`<span class="queue-order">${selectedIdx + 1}</span>` : ''}
                 <ha-icon 
                   class="${animationClass}" 
                   style="${this.config.show_names === false ? 'margin-bottom: 0px;' : ''}"
@@ -204,24 +208,24 @@ class VacuumMapCard extends HAControlBase {
               </div>
               
               ${extraShapes.map((shape, idx) => {
-                const sx = shape.x !== undefined ? shape.x : 0;
-                const sy = shape.y !== undefined ? shape.y : 0;
-                const sw = shape.w !== undefined ? shape.w : 15;
-                const sh = shape.h !== undefined ? shape.h : 15;
-                const shapePosStyle = `left: ${sx}%; top: ${sy}%; width: ${sw}%; height: ${sh}%; ${roomColorStyle}`;
-                
-                return html`
+        const sx = shape.x !== undefined ? shape.x : 0;
+        const sy = shape.y !== undefined ? shape.y : 0;
+        const sw = shape.w !== undefined ? shape.w : 15;
+        const sh = shape.h !== undefined ? shape.h : 15;
+        const shapePosStyle = `left: ${sx}%; top: ${sy}%; width: ${sw}%; height: ${sh}%; ${roomColorStyle}`;
+
+        return html`
                   <div class="room-block extra-shape ${isSelected ? 'selected' : ''} ${activeCleaningClass}"
                        data-room-id="${room.id}"
                        style="${shapePosStyle}"
-                       @mousedown="${(e) => this._handleMouseDown(e, room.id)}"
-                       @touchstart="${(e) => this._handleMouseDown(e, room.id)}"
+                       @mousedown="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
+                       @touchstart="${(e) => this._handleMouseDown(e, room.id, isEditMode)}"
                        @click="${(e) => this._handleRoomClick(e, room.id, selectedRooms, cleanSequence, isReadonly, isEditMode)}">
                   </div>
                 `;
-              })}
+      })}
             `;
-          })}
+    })}
         </div>
 
         <!-- Toggle All Button - Defaults to Visible -->
@@ -264,50 +268,50 @@ class VacuumMapCard extends HAControlBase {
     this.dispatchEvent(event);
   }
 
-  _handleMouseDown(e, roomId) {
-    if (!this.config.edit_mode) return;
+  _handleMouseDown(e, roomId, isEditMode) {
+    if (!isEditMode) return;
     if (e.target.closest('.resize-handle') || e.target.closest('.delete-handle')) return;
-    
+
     e.stopPropagation();
-    
+
     const blockEl = e.target.closest('.room-block');
     if (!blockEl) return;
     const mapContainer = this.shadowRoot.querySelector('.map-container');
     const rect = mapContainer.getBoundingClientRect();
-    
+
     const startClientX = e.touches ? e.touches[0].clientX : e.clientX;
     const startClientY = e.touches ? e.touches[0].clientY : e.clientY;
-    
+
     const customConfig = this.config.rooms?.[roomId] || {};
     const rawX = parseFloat(customConfig.x);
     const rawY = parseFloat(customConfig.y);
     const rawW = parseFloat(customConfig.w);
     const rawH = parseFloat(customConfig.h);
-    
+
     const startX = !isNaN(rawX) ? rawX : 0;
     const startY = !isNaN(rawY) ? rawY : 0;
     const w = !isNaN(rawW) ? rawW : 15;
     const h = !isNaN(rawH) ? rawH : 15;
-    
+
     let finalX = startX;
     let finalY = startY;
-    
+
     const handleMouseMove = (ev) => {
       const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
       const clientY = ev.touches ? ev.touches[0].clientY : ev.clientY;
-      
+
       const deltaX = clientX - startClientX;
       const deltaY = clientY - startClientY;
-      
+
       const pctDeltaX = (deltaX / rect.width) * 100;
       const pctDeltaY = (deltaY / rect.height) * 100;
-      
+
       finalX = Math.round(startX + pctDeltaX);
       finalY = Math.round(startY + pctDeltaY);
-      
+
       finalX = Math.max(0, Math.min(100 - w, finalX));
       finalY = Math.max(0, Math.min(100 - h, finalY));
-      
+
       const deltaXShift = finalX - startX;
       const deltaYShift = finalY - startY;
 
@@ -324,32 +328,51 @@ class VacuumMapCard extends HAControlBase {
         if (shape) {
           const sx = shape.x !== undefined ? shape.x : 0;
           const sy = shape.y !== undefined ? shape.y : 0;
-          el.style.left = `${Math.round(sx + deltaXShift)}%`;
-          el.style.top = `${Math.round(sy + deltaYShift)}%`;
+          const sw = shape.w !== undefined ? shape.w : 15;
+          const sh = shape.h !== undefined ? shape.h : 15;
+          el.style.left = `${Math.max(0, Math.min(100 - sw, Math.round(sx + deltaXShift)))}%`;
+          el.style.top = `${Math.max(0, Math.min(100 - sh, Math.round(sy + deltaYShift)))}%`;
         }
       });
     };
-    
+
     const handleMouseUp = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('touchmove', handleMouseMove);
       window.removeEventListener('touchend', handleMouseUp);
-      
+
+      const deltaXShift = finalX - startX;
+      const deltaYShift = finalY - startY;
+      const shiftedShapes = Array.isArray(customConfig.shapes)
+        ? customConfig.shapes.map((shape) => {
+            const sx = shape.x !== undefined ? shape.x : 0;
+            const sy = shape.y !== undefined ? shape.y : 0;
+            const sw = shape.w !== undefined ? shape.w : 15;
+            const sh = shape.h !== undefined ? shape.h : 15;
+            return {
+              ...shape,
+              x: Math.max(0, Math.min(100 - sw, Math.round(sx + deltaXShift))),
+              y: Math.max(0, Math.min(100 - sh, Math.round(sy + deltaYShift)))
+            };
+          })
+        : undefined;
+
       const event = new CustomEvent("room-layout-changed", {
         detail: {
           roomId: roomId,
           x: finalX,
           y: finalY,
           w: w,
-          h: h
+          h: h,
+          ...(shiftedShapes ? { shapes: shiftedShapes } : {})
         },
         bubbles: true,
         composed: true
       });
       this.dispatchEvent(event);
     };
-    
+
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('touchmove', handleMouseMove, { passive: true });
@@ -371,9 +394,9 @@ class VacuumMapCard extends HAControlBase {
   _toggleAll(rooms, selectedRooms, cleanSequence) {
     if (this.config.edit_mode) return;
     const allVisibleSelected = rooms.length > 0 && rooms.every(r => selectedRooms.includes(r.id));
-    
+
     let newSelection = [];
-    
+
     if (!allVisibleSelected) {
       newSelection = rooms.map(r => r.id);
       newSelection.sort((a, b) => {
@@ -418,7 +441,7 @@ class VacuumMapCard extends HAControlBase {
 
     const entityId = this.config.output_entity;
     const [domain] = entityId.split(".");
-    
+
     // Select service based on entity domain
     const service = domain === "input_text" ? "set_value" : "select_option";
     const dataField = domain === "input_text" ? "value" : "option";
@@ -473,7 +496,9 @@ class VacuumMapCard extends HAControlBase {
 }
 
 // Register custom element
-customElements.define("vacuum-map-card", VacuumMapCard);
+if (!customElements.get("vacuum-map-card")) {
+  customElements.define("vacuum-map-card", VacuumMapCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "vacuum-map-card",

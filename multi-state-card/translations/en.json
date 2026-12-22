@@ -3,6 +3,7 @@
   "global_settings": "Global Settings",
   "features": "Features",
   "show_unavailable": "Show Unavailable",
+  "dim_unavailable": "Dim Unavailable Entities",
   "layout": "Layout",
   "horizontal": "Horizontal",
   "vertical": "Vertical",
@@ -13,5 +14,9 @@
   "add_entity": "Add Entity",
   "add_feature": "Add Feature",
   "unrecognized_settings": "Unrecognized configuration settings: {keys}",
-  "clean_settings_desc": "You can use the Clean button below to sanitize your configuration."
+  "clean_settings_desc": "You can use the Clean button below to sanitize your configuration.",
+  "clean": "Clean Config",
+  "entities": "Entities",
+  "general": "General",
+  "reset": "Reset"
 }

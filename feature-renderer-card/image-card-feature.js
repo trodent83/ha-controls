@@ -1,4 +1,4 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -48,7 +48,10 @@ class ImageCardFeature extends HAControlBase {
    * @static
    * @returns {HTMLElement} The image-card-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("image-card-feature-editor")) {
+      await import(`./image-card-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("image-card-feature-editor");
   }
 
@@ -133,7 +136,9 @@ class ImageCardFeature extends HAControlBase {
   }
 }
 
-customElements.define("image-card-feature", ImageCardFeature);
+if (!customElements.get("image-card-feature")) {
+  customElements.define("image-card-feature", ImageCardFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

@@ -23,11 +23,32 @@
   will-change: transform;
 }
 
-/* Reset basic card style boundaries to draw inline cleanly without visual boxes */
-ha-card {
+/* Default inline styling with no background box */
+ha-card,
+ha-card.no-background {
   background: none !important;
   box-shadow: none !important;
   border: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Optional glassmorphic background box when show_background: true */
+ha-card.has-background {
+  background: var(--ha-card-background, var(--card-background-color, rgba(255, 255, 255, 0.04))) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 12px !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+  transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.clickable {
+  cursor: pointer;
+}
+.clickable:active {
+  transform: scale(0.96);
+  will-change: transform;
 }
 
 /* Flex row grouping room title header and status badges list */
@@ -92,24 +113,31 @@ ha-card {
   margin: 0;
   font-size: inherit;
   line-height: inherit;
+  font-weight: 600;
+  letter-spacing: -0.2px;
 }
 
 /* Right aligned row container for sensors badges */
 .status_badges {
   display: flex;
   gap: 8px;
+  align-items: center;
 }
 
 /* Individual status badge style */
 .status_badge {
-  font-size: 0.95rem;
-  font-weight: 400;
+  font-size: 0.9rem;
+  font-weight: 500;
   display: flex;
   align-items: center;
   gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   /* Uses dynamic --badge-color variable determined by threshold configs in JS logic */
   color: var(--badge-color);
-  transition: color 0.3s ease-in-out;
+  transition: color 0.3s ease-in-out, background 0.3s ease-in-out;
   transform: translateZ(0); /* Added GPU layer composite loading */
 }
 

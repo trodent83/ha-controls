@@ -1,4 +1,4 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * TimerCardFeatureEditor
@@ -84,4 +84,6 @@ class TimerCardFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("timer-card-feature-editor", TimerCardFeatureEditor);
+if (!customElements.get("timer-card-feature-editor")) {
+  customElements.define("timer-card-feature-editor", TimerCardFeatureEditor);
+}

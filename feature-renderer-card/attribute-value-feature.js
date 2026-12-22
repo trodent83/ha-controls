@@ -1,4 +1,4 @@
-﻿import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.8";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -49,7 +49,10 @@ class AttributeValueFeature extends HAControlThresholdBase {
    * @static
    * @returns {HTMLElement} The attribute-value-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("attribute-value-feature-editor")) {
+      await import(`./attribute-value-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("attribute-value-feature-editor");
   }
 
@@ -131,7 +134,9 @@ class AttributeValueFeature extends HAControlThresholdBase {
   }
 }
 
-customElements.define("attribute-value-feature", AttributeValueFeature);
+if (!customElements.get("attribute-value-feature")) {
+  customElements.define("attribute-value-feature", AttributeValueFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

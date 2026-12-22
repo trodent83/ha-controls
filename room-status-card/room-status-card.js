@@ -1,10 +1,11 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.26';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.52';
 
 /**
  * RoomStatusCard
@@ -47,7 +48,10 @@ class RoomStatusCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The room-status-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("room-status-card-editor")) {
+      await import(`./room-status-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("room-status-card-editor");
   }
 
@@ -85,6 +89,23 @@ class RoomStatusCard extends HAControlBase {
   }
 
   /**
+   * Dispatches hass-more-info event to open entity detail dialogs.
+   * 
+   * @param {Event} ev - Click event
+   * @param {string} entityId - Target entity ID
+   * @private
+   */
+  _handleTap(ev, entityId) {
+    if (ev) ev.stopPropagation();
+    if (!entityId) return;
+    this.dispatchEvent(new CustomEvent("hass-more-info", {
+      detail: { entityId },
+      bubbles: true,
+      composed: true
+    }));
+  }
+
+  /**
    * Renders the custom card's HTML template.
    * Generates header blocks and parses status badges list applying dynamic child features.
    * 
@@ -99,41 +120,43 @@ class RoomStatusCard extends HAControlBase {
     const show_icon = header_settings.show_icon !== false;     // Default true
     const heading_style = header_settings.heading_style || 'subtitle'; // Default subtitle
 
+    const show_background = this.config.show_background === true || this.config.has_background === true;
     const badges = this.config.badges || [];
 
     return html`
       ${this.renderStyle('room-status-card.css')}
-      <ha-card>
+      <ha-card class="${show_background ? 'has-background' : 'no-background'}">
         <div class="card-content ${heading_style}">
-          <div class="header_container ${heading_style}">
+          <div class="header_container ${heading_style} ${this.config.entity ? 'clickable' : ''}" @click=${(e) => this._handleTap(e, this.config.entity)}>
           ${show_icon ? html`<ha-icon .icon="${this.config.icon || 'mdi:home'}"></ha-icon>` : ''}
           ${show_header ? html`<span class="room_title">${this.config.name}</span>` : ''}
           </div>
           <div class="status_badges">
           ${badges.map(badgeConfig => {
-            const entityId = badgeConfig.entity;
-            const stateObj = entityId ? this.hass.states[entityId] : null;
+      const entityId = badgeConfig.entity;
+      const stateObj = entityId ? this.hass.states[entityId] : null;
 
-            const finalColor = badgeConfig.color || 'var(--primary-text-color)';
+      const finalColor = badgeConfig.color || 'var(--primary-text-color)';
 
-            return html`
-              <div class="status_badge" style="--badge-color: ${finalColor}">
+      return html`
+              <div class="status_badge ${entityId ? 'clickable' : ''}" style="--badge-color: ${finalColor}" @click=${(e) => this._handleTap(e, entityId)}>
                 ${(badgeConfig.features && Array.isArray(badgeConfig.features)) ? html`
                   ${badgeConfig.features.filter(featureConfig => {
-                    if (featureConfig.condition) {
-                      try {
-                        const hass = this.hass;
-                        const entity = stateObj;
-                        const state = stateObj?.state;
-                        const attributes = stateObj?.attributes;
-                        return eval(featureConfig.condition);
-                      } catch (e) {
-                        console.error("Error evaluating condition for feature", featureConfig, e);
-                        return false;
-                      }
-                    }
-                    return true;
-                  }).map(featureConfig => html`
+        if (featureConfig.condition) {
+          try {
+            return Boolean(evaluateExpression(featureConfig.condition, {
+              hass: this.hass,
+              entity: stateObj,
+              state: stateObj?.state,
+              attributes: stateObj?.attributes || {}
+            }));
+          } catch (e) {
+            console.error("Error evaluating condition for feature", featureConfig, e);
+            return false;
+          }
+        }
+        return true;
+      }).map(featureConfig => html`
                     <feature-renderer-card
                       .hass=${this.hass}
                       .config=${featureConfig}
@@ -144,7 +167,7 @@ class RoomStatusCard extends HAControlBase {
                 ` : ''}
               </div>
             `;
-          })}
+    })}
           </div>
         </div>
       </ha-card>
@@ -165,7 +188,9 @@ class RoomStatusCard extends HAControlBase {
   }
 }
 
-customElements.define("room-status-card", RoomStatusCard);
+if (!customElements.get("room-status-card")) {
+  customElements.define("room-status-card", RoomStatusCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

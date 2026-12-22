@@ -16,6 +16,7 @@ Below are the configuration parameters for the card. Define these fields in your
 | `entities` | array | **Yes** | — | Array list of entity items to render. See [Entity Button Options](#entity-button-options). |
 | `layout` | string | No | `row` | Layout grid orientation. Supported values: `row` (horizontal grid), `column` (vertical stack). |
 | `show_unavailable` | boolean | No | `false` | When set to `false`, entity buttons will be skipped/hidden if the underlying entity is missing, unknown, or unavailable. |
+| `dim_unavailable` | boolean | No | `true` | Controls whether unavailable entities receive dimmed opacity and grayscale styling (`.is-unavailable`). Set to `false` to preserve feature state colors when offline. |
 
 ---
 
@@ -28,6 +29,7 @@ Each button tile inside the `entities` array is configured as follows:
 | `entity` | string | **Yes** | — | Target entity ID to monitor and associate with this button (e.g. `switch.hallway_light`). |
 | `condition` | string | No | — | JavaScript visibility expression. If it evaluates to `false`, the button is hidden. See [Conditional Visibility](#conditional-visibility). |
 | `disabled_expression` | string | No | — | JavaScript expression. If it evaluates to `true`, the button interaction is disabled and opacity is lowered. |
+| `dim_unavailable` | boolean | No | Inherits card | Per-entity override for dimming/grayscaling unavailable states (`false` preserves icon/text colors). |
 | `state_animations` | object | No | — | Map of entity state values to animation classes (e.g., `locking: rotating`). |
 | `tap_action` | object | No | — | Lovelace tap action configuration (e.g., toggle, more-info, call-service). |
 | `hold_action` | object | No | — | Lovelace long-press action configuration. |

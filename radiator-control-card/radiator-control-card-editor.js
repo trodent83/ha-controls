@@ -1,10 +1,10 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.0';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.21';
 
 /**
  * RadiatorControlCardEditor
@@ -60,8 +60,14 @@ class RadiatorControlCardEditor extends HAControlBase {
       "sensor_entity",
       "select_entity",
       "timer_entity",
+      "dehumidifier_entity",
       "timer_hold_action",
-      "temperature_thresholds"
+      "temperature_thresholds",
+      "heating_animation",
+      "dehumidifier_animation",
+      "dehumidifier_run_time_entity",
+      "dehumidifier_threshold_entity",
+      "door_sensor_entity"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -103,7 +109,10 @@ class RadiatorControlCardEditor extends HAControlBase {
       { name: "climate_entity", label: this._localize('climate_entity'), selector: { entity: { domain: "climate" } } },
       { name: "sensor_entity", label: this._localize('sensor_entity'), selector: { entity: { domain: "sensor" } } },
       { name: "select_entity", label: this._localize('select_entity'), selector: { entity: { domain: "input_select" } } },
-      { name: "timer_entity", label: this._localize('timer_entity'), selector: { entity: { domain: "timer" } } }
+      { name: "timer_entity", label: this._localize('timer_entity'), selector: { entity: { domain: "timer" } } },
+      { name: "dehumidifier_entity", label: "Dehumidifier Entity (switch / fan)", selector: { entity: {} } },
+      { name: "dehumidifier_run_time_entity", label: "Dehumidifier Run Time Entity", selector: { entity: { domain: "input_number" } } },
+      { name: "dehumidifier_threshold_entity", label: "Dehumidifier Threshold Entity", selector: { entity: { domain: "input_number" } } }
     ];
   }
 
@@ -117,15 +126,22 @@ class RadiatorControlCardEditor extends HAControlBase {
     const cleaned = {
       type: this._config.type
     };
-    
+
     if (this._config.name !== undefined) cleaned.name = this._config.name;
     if (this._config.climate_entity !== undefined) cleaned.climate_entity = this._config.climate_entity;
     if (this._config.sensor_entity !== undefined) cleaned.sensor_entity = this._config.sensor_entity;
     if (this._config.select_entity !== undefined) cleaned.select_entity = this._config.select_entity;
     if (this._config.timer_entity !== undefined) cleaned.timer_entity = this._config.timer_entity;
+    if (this._config.dehumidifier_entity !== undefined) cleaned.dehumidifier_entity = this._config.dehumidifier_entity;
     if (this._config.timer_hold_action !== undefined) cleaned.timer_hold_action = this._config.timer_hold_action;
     if (this._config.temperature_thresholds !== undefined) cleaned.temperature_thresholds = this._config.temperature_thresholds;
+    if (this._config.heating_animation !== undefined) cleaned.heating_animation = this._config.heating_animation;
+    if (this._config.dehumidifier_animation !== undefined) cleaned.dehumidifier_animation = this._config.dehumidifier_animation;
+    if (this._config.dehumidifier_run_time_entity !== undefined) cleaned.dehumidifier_run_time_entity = this._config.dehumidifier_run_time_entity;
+    if (this._config.dehumidifier_threshold_entity !== undefined) cleaned.dehumidifier_threshold_entity = this._config.dehumidifier_threshold_entity;
+    if (this._config.door_sensor_entity !== undefined) cleaned.door_sensor_entity = this._config.door_sensor_entity;
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -167,11 +183,11 @@ class RadiatorControlCardEditor extends HAControlBase {
       </div>
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>
@@ -180,4 +196,6 @@ class RadiatorControlCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("radiator-control-card-editor", RadiatorControlCardEditor);
+if (!customElements.get("radiator-control-card-editor")) {
+  customElements.define("radiator-control-card-editor", RadiatorControlCardEditor);
+}

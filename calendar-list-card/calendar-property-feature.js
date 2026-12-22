@@ -1,4 +1,5 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -51,7 +52,10 @@ class CalendarPropertyFeature extends HAControlBase {
    * @static
    * @returns {HTMLElement} The calendar-property-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("calendar-property-feature-editor")) {
+      await import(`./calendar-property-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("calendar-property-feature-editor");
   }
 
@@ -137,17 +141,17 @@ class CalendarPropertyFeature extends HAControlBase {
     switch (prop) {
       case "summary":
         return event.summary || "";
-      
+
       case "location":
         return origin.location || "";
-      
+
       case "description":
         return origin.description || "";
-      
+
       case "calendar_name": {
         const entityId = event.entity_id;
         const state = this.hass.states[entityId];
-        return state?.attributes?.friendly_name || entityId || "";
+        return this._getEntityName(state, entityId) || "";
       }
 
       case "attendees": {
@@ -165,10 +169,10 @@ class CalendarPropertyFeature extends HAControlBase {
           return this._localize("all_day") || "All day";
         }
         if (!event.start || !event.end) return "";
-        
+
         const startStr = event.start.toLocaleTimeString(locale.language, { hour: '2-digit', minute: '2-digit' });
         const endStr = event.end.toLocaleTimeString(locale.language, { hour: '2-digit', minute: '2-digit' });
-        
+
         // If it ends on a different day, display that day too
         if (event.start.toDateString() !== event.end.toDateString()) {
           const endDateStr = event.end.toLocaleDateString(locale.language, { month: 'short', day: 'numeric' });
@@ -179,6 +183,23 @@ class CalendarPropertyFeature extends HAControlBase {
 
       default:
         return "";
+    }
+  }
+  /**
+   * Returns distinct default colors for each property type to enhance readability.
+   * 
+   * @param {string} property - The property key
+   * @returns {string} CSS color code or variable
+   * @private
+   */
+  _getDefaultColor(property) {
+    switch (property) {
+      case "time": return "var(--primary-color)";
+      case "location": return "var(--error-color, #f44336)";
+      case "attendees": return "var(--success-color, #4caf50)";
+      case "description": return "var(--secondary-text-color)";
+      case "calendar_name": return "var(--accent-color, #ff9800)";
+      default: return "var(--secondary-text-color)";
     }
   }
 
@@ -199,7 +220,8 @@ class CalendarPropertyFeature extends HAControlBase {
     const showIcon = this.config.show_icon !== false;
     const iconName = this.config.icon || this._getDefaultIcon(prop);
 
-    const featureColor = this.config.color || this.color || 'var(--secondary-text-color)';
+    const defaultColor = this._getDefaultColor(prop);
+    const featureColor = this.config.color || this.color || defaultColor;
     const iconColor = this.config.icon_color || featureColor;
 
     const style = `
@@ -217,7 +239,7 @@ class CalendarPropertyFeature extends HAControlBase {
       ${this.renderStyle('calendar-property-feature.css')}
       <div class="calendar-property-container" style="${style}">
         ${showIcon && iconName ? html`<ha-icon icon="${iconName}" class="property-icon" style="${iconStyle}"></ha-icon>` : ''}
-        <span class="property-value">${prefix}${displayValue}${suffix}</span>
+        <span class="property-value">${prefix}${prop === "description" ? parseHtml(displayValue) : displayValue}${suffix}</span>
       </div>
     `;
   }

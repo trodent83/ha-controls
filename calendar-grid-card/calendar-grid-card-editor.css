@@ -59,7 +59,7 @@
 /* Margins and display properties for standard Lovelace editor form components */
 .card-config > ha-select,
 .card-config > ha-input,
-.card-config > ha-formfield {
+.card-config > ha-switch {
   display: block;
   margin-bottom: 16px;
 }
@@ -145,8 +145,4 @@
   justify-content: flex-end;
   border-top: 1px solid var(--divider-color);
   padding-top: 16px;
-}
-
-.editor-actions ha-button.warning {
-  --mdc-theme-primary: var(--error-color);
 }

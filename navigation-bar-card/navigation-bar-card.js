@@ -1,10 +1,10 @@
-﻿import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.8";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.11';
 
 /**
  * NavigationBarCard
@@ -27,9 +27,35 @@ class NavigationBarCard extends HAControlThresholdBase {
     super();
     this._filteredCounts = {};
     this._lastFetchedStates = {};
+    this._debounceTimer = null;
+    this._isUpdatingCounts = false;
+    this._onLocationChanged = () => this.requestUpdate();
   }
 
-  static getConfigElement() {
+  connectedCallback() {
+    super.connectedCallback();
+    if (typeof window !== "undefined") {
+      window.addEventListener("location-changed", this._onLocationChanged);
+      window.addEventListener("popstate", this._onLocationChanged);
+    }
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this._debounceTimer) {
+      clearTimeout(this._debounceTimer);
+      this._debounceTimer = null;
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("location-changed", this._onLocationChanged);
+      window.removeEventListener("popstate", this._onLocationChanged);
+    }
+  }
+
+  static async getConfigElement() {
+    if (!customElements.get("navigation-bar-card-editor")) {
+      await import(`./navigation-bar-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("navigation-bar-card-editor");
   }
 
@@ -94,7 +120,10 @@ class NavigationBarCard extends HAControlThresholdBase {
   updated(changedProps) {
     super.updated(changedProps);
     if (changedProps.has("hass") || changedProps.has("config")) {
-      this._updateFilteredCounts();
+      clearTimeout(this._debounceTimer);
+      this._debounceTimer = setTimeout(() => {
+        this._updateFilteredCounts();
+      }, 150);
     }
   }
 
@@ -106,174 +135,178 @@ class NavigationBarCard extends HAControlThresholdBase {
    * @async
    */
   async _updateFilteredCounts() {
-    if (!this.hass || !this.config) return;
+    if (!this.hass || !this.config || this._isUpdatingCounts) return;
 
     const items = this.config.items || [];
-    const newCounts = { ...this._filteredCounts };
-    let needsUpdate = false;
 
-    for (let idx = 0; idx < items.length; idx++) {
-      const item = items[idx];
-      if (!item.show_counter || !item.entity) continue;
+    // Synchronous pre-check: skip async work entirely unless a todo/calendar counter entity changed
+    const anyChanged = items.some((item, idx) => {
+      if (!item.show_counter || !item.entity) return false;
+      if (!item.entity.startsWith("todo.") && !item.entity.startsWith("calendar.")) return false;
+      const stateObj = this.hass.states[item.entity];
+      if (!stateObj) return false;
+      if (["unavailable", "unknown"].includes(stateObj.state)) return false;
+      const cacheKey = `${idx}:${item.entity}`;
+      return this._lastFetchedStates[cacheKey] !== stateObj.last_updated;
+    });
+    if (!anyChanged) return;
 
-      const entityId = item.entity;
-      const stateObj = this.hass.states[entityId];
-      if (!stateObj) continue;
+    this._isUpdatingCounts = true;
+    try {
+      const newCounts = { ...this._filteredCounts };
+      let needsUpdate = false;
 
-      const lastUpdated = stateObj.last_updated;
-      if (this._lastFetchedStates[entityId] === lastUpdated) {
-        continue;
+      for (let idx = 0; idx < items.length; idx++) {
+        const item = items[idx];
+        if (!item.show_counter || !item.entity) continue;
+
+        const entityId = item.entity;
+        const cacheKey = `${idx}:${entityId}`;
+        const stateObj = this.hass.states[entityId];
+        if (!stateObj) continue;
+
+        // Skip fetching when entity is temporarily unavailable or unknown (e.g. during integration reload)
+        if (["unavailable", "unknown"].includes(stateObj.state)) {
+          continue;
+        }
+
+        const lastUpdated = stateObj.last_updated;
+        if (this._lastFetchedStates[cacheKey] === lastUpdated) {
+          continue;
+        }
+
+        // Use pre-compiled regex filters from setConfig
+        const compiledFilters = this._compiledItemFilters?.[idx] || [];
+
+        if (entityId.startsWith("todo.")) {
+          try {
+            let tasks = null;
+
+            // 1. Primary query via WebSocket API
+            try {
+              const response = await this.hass.callWS({
+                type: "todo/item/list",
+                entity_id: entityId
+              });
+              if (response && response.items) {
+                tasks = response.items;
+              }
+            } catch (wsErr) {
+              // 2. Fallback to todo.get_items service if callWS rejects
+              if (this.hass.services?.todo?.get_items) {
+                const res = await this.hass.callService("todo", "get_items", { entity_id: entityId }, undefined, true, true);
+                if (res && res[entityId]?.items) {
+                  tasks = res[entityId].items;
+                }
+              }
+              if (!tasks) throw wsErr;
+            }
+
+            if (tasks && Array.isArray(tasks)) {
+              if (compiledFilters.length > 0) {
+                tasks = tasks.filter(t => {
+                  const text = t.summary || '';
+                  return !compiledFilters.some(regex => regex.test(text));
+                });
+              }
+
+              // Apply show_completed
+              const showCompleted = item.show_completed === true;
+              if (!showCompleted) {
+                tasks = tasks.filter(t => t.status !== 'completed');
+              }
+
+              // Apply show_no_due_date
+              const showNoDueDate = item.show_no_due_date !== false;
+              if (!showNoDueDate) {
+                tasks = tasks.filter(t => t.due);
+              }
+
+              // Apply max_days
+              const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days) : null;
+              if (maxDays !== null) {
+                const cutoff = new Date();
+                cutoff.setDate(cutoff.getDate() + maxDays);
+                cutoff.setHours(23, 59, 59, 999);
+
+                tasks = tasks.filter(t => {
+                  if (t.due) return new Date(t.due) <= cutoff;
+                  return true;
+                });
+              }
+
+              newCounts[idx] = tasks.length;
+              this._lastFetchedStates[cacheKey] = lastUpdated;
+              needsUpdate = true;
+            }
+          } catch (e) {
+            const errMsg = e?.message || e?.code || (typeof e === 'object' ? JSON.stringify(e) : String(e));
+            console.warn(`[NavigationBarCard] Could not fetch tasks for ${entityId}: ${errMsg}`);
+            // Retain previous count or fallback to numeric state if available
+            if (newCounts[idx] === undefined && !isNaN(parseInt(stateObj.state, 10))) {
+              newCounts[idx] = parseInt(stateObj.state, 10);
+              needsUpdate = true;
+            }
+          }
+        } else if (entityId.startsWith("calendar.")) {
+          try {
+            const start = new Date();
+            start.setHours(0, 0, 0, 0);
+
+            const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days) : 7;
+            const end = new Date();
+            end.setDate(end.getDate() + maxDays);
+            end.setHours(23, 59, 59, 999);
+
+            const startStr = start.toISOString();
+            const endStr = end.toISOString();
+            const path = `calendars/${entityId}?start=${startStr}&end=${endStr}`;
+
+            const events = await this.hass.callApi("GET", path);
+
+            if (events && Array.isArray(events)) {
+              let filteredEvents = events;
+
+              if (compiledFilters.length > 0) {
+                filteredEvents = filteredEvents.filter(event => {
+                  const text = event.summary || '';
+                  return !compiledFilters.some(regex => regex.test(text));
+                });
+              }
+
+              const showFinished = item.show_finished_events !== false;
+              if (!showFinished) {
+                const now = new Date();
+                filteredEvents = filteredEvents.filter(e => {
+                  const endDt = e.end?.dateTime
+                    ? new Date(e.end.dateTime)
+                    : (e.end?.date ? new Date(`${e.end.date}T23:59:59`) : null);
+                  return endDt && endDt >= now;
+                });
+              }
+
+              const maxItems = item.max_items !== undefined && item.max_items !== null && item.max_items !== '' ? parseInt(item.max_items) : null;
+              if (maxItems !== null) {
+                filteredEvents = filteredEvents.slice(0, maxItems);
+              }
+
+              newCounts[idx] = filteredEvents.length;
+              this._lastFetchedStates[cacheKey] = lastUpdated;
+              needsUpdate = true;
+            }
+          } catch (e) {
+            const errMsg = e?.message || e?.code || (typeof e === 'object' ? JSON.stringify(e) : String(e));
+            console.warn(`[NavigationBarCard] Could not fetch calendar events for ${entityId}: ${errMsg}`);
+          }
+        }
       }
 
-      this._lastFetchedStates[entityId] = lastUpdated;
-      needsUpdate = true;
-
-      if (entityId.startsWith("todo.")) {
-        try {
-          const response = await this.hass.callWS({
-            type: "todo/item/list",
-            entity_id: entityId
-          });
-
-          if (response && response.items) {
-            let tasks = response.items;
-
-            // Apply filter patterns
-            const filters = [];
-            if (item.filters) {
-              filters.push(...item.filters);
-            }
-            if (item.filter) {
-              filters.push({ pattern: item.filter, case_sensitive: item.case_sensitive });
-            }
-
-            const compiledFilters = filters
-              .filter(f => f && f.pattern)
-              .map(f => {
-                try {
-                  const flags = f.case_sensitive === false ? 'i' : '';
-                  return new RegExp(f.pattern, flags);
-                } catch (e) {
-                  return null;
-                }
-              })
-              .filter(Boolean);
-
-            if (compiledFilters.length > 0) {
-              tasks = tasks.filter(t => {
-                const text = t.summary || '';
-                return !compiledFilters.some(regex => regex.test(text));
-              });
-            }
-
-            // Apply show_completed
-            const showCompleted = item.show_completed === true;
-            if (!showCompleted) {
-              tasks = tasks.filter(t => t.status !== 'completed');
-            }
-
-            // Apply show_no_due_date
-            const showNoDueDate = item.show_no_due_date !== false;
-            if (!showNoDueDate) {
-              tasks = tasks.filter(t => t.due);
-            }
-
-            // Apply max_days
-            const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days) : null;
-            if (maxDays !== null) {
-              const cutoff = new Date();
-              cutoff.setDate(cutoff.getDate() + maxDays);
-              cutoff.setHours(23, 59, 59, 999);
-
-              tasks = tasks.filter(t => {
-                if (t.due) return new Date(t.due) <= cutoff;
-                return true;
-              });
-            }
-
-            newCounts[idx] = tasks.length;
-          } else {
-            newCounts[idx] = 0;
-          }
-        } catch (e) {
-          console.error("Error fetching filtered tasks for navigation bar", entityId, e);
-          newCounts[idx] = 0;
-        }
-      } else if (entityId.startsWith("calendar.")) {
-        try {
-          const start = new Date();
-          start.setHours(0, 0, 0, 0);
-
-          const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days) : 7;
-          const end = new Date();
-          end.setDate(end.getDate() + maxDays);
-          end.setHours(23, 59, 59, 999);
-
-          const startStr = start.toISOString();
-          const endStr = end.toISOString();
-          const path = `calendars/${entityId}?start=${startStr}&end=${endStr}`;
-          
-          const events = await this.hass.callApi("GET", path);
-
-          if (events && Array.isArray(events)) {
-            let filteredEvents = events;
-
-            // Apply filters
-            const filters = [];
-            if (item.filters) {
-              filters.push(...item.filters);
-            }
-            if (item.filter) {
-              filters.push({ pattern: item.filter, case_sensitive: item.case_sensitive });
-            }
-
-            const compiledFilters = filters
-              .filter(f => f && f.pattern)
-              .map(f => {
-                try {
-                  const flags = f.case_sensitive === false ? 'i' : '';
-                  return new RegExp(f.pattern, flags);
-                } catch (e) {
-                  return null;
-                }
-              })
-              .filter(Boolean);
-
-            if (compiledFilters.length > 0) {
-              filteredEvents = filteredEvents.filter(event => {
-                const text = event.summary || '';
-                return !compiledFilters.some(regex => regex.test(text));
-              });
-            }
-
-            const showFinished = item.show_finished_events !== false;
-            if (!showFinished) {
-              const now = new Date();
-              filteredEvents = filteredEvents.filter(e => {
-                const endDt = e.end?.dateTime ? new Date(e.end.dateTime) : (e.end?.date ? new Date(e.end.date) : null);
-                return endDt && endDt >= now;
-              });
-            }
-
-            const maxItems = item.max_items !== undefined && item.max_items !== null && item.max_items !== '' ? parseInt(item.max_items) : null;
-            if (maxItems !== null) {
-              filteredEvents = filteredEvents.slice(0, maxItems);
-            }
-
-            newCounts[idx] = filteredEvents.length;
-          } else {
-            newCounts[idx] = 0;
-          }
-        } catch (e) {
-          console.error("Error fetching filtered events for navigation bar", entityId, e);
-          newCounts[idx] = 0;
-        }
+      if (needsUpdate) {
+        this._filteredCounts = newCounts;
+        this.requestUpdate();
       }
-    }
-
-    if (needsUpdate) {
-      this._filteredCounts = newCounts;
-      this.requestUpdate();
+    } finally {
+      this._isUpdatingCounts = false;
     }
   }
 
@@ -287,70 +320,71 @@ class NavigationBarCard extends HAControlThresholdBase {
       ${this.renderStyle('navigation-bar-card.css')}
       <div class="nav-bar-container">
         ${items.map((item, idx) => {
-          const entityId = item.entity;
-          const stateObj = entityId ? this.hass.states[entityId] : null;
-          const stateValue = stateObj ? stateObj.state : null;
+      const entityId = item.entity;
+      const stateObj = entityId ? this.hass.states[entityId] : null;
+      const stateValue = stateObj ? stateObj.state : null;
 
-          // Defaults
-          let color = item.color || '';
-          let icon = item.icon || 'mdi:circle-outline';
-          let animation = '';
+      // Defaults
+      let color = item.color || '';
+      let icon = item.icon || 'mdi:circle-outline';
+      let animation = '';
 
-          // Resolve thresholds sequentially (first match wins priority)
-          if (item.thresholds && Array.isArray(item.thresholds)) {
-            for (const t of item.thresholds) {
-              const targetEntityId = t.entity || entityId;
-              if (!targetEntityId) continue;
+      // Resolve thresholds sequentially (first match wins priority)
+      if (item.thresholds && Array.isArray(item.thresholds)) {
+        for (const t of item.thresholds) {
+          const targetEntityId = t.entity || entityId;
+          if (!targetEntityId) continue;
 
-              let targetValue;
-              if (targetEntityId === entityId && (entityId.startsWith("todo.") || entityId.startsWith("calendar."))) {
-                const val = this._filteredCounts[idx];
-                targetValue = val !== undefined ? val : (stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
-              } else {
-                const targetStateObj = this.hass.states[targetEntityId];
-                if (!targetStateObj) continue;
-                targetValue = targetStateObj.state;
-              }
-
-              if (this._checkThresholdMatch(targetValue, t.value)) {
-                if (t.color !== undefined) color = t.color;
-                if (t.icon !== undefined) icon = t.icon;
-                if (t.animation !== undefined) animation = t.animation;
-                break; // First matching rule applies
-              }
-            }
+          let targetValue;
+          if (targetEntityId === entityId && (entityId.startsWith("todo.") || entityId.startsWith("calendar."))) {
+            const val = this._filteredCounts[idx];
+            targetValue = val !== undefined ? val : (stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
+          } else {
+            const targetStateObj = this.hass.states[targetEntityId];
+            if (!targetStateObj) continue;
+            targetValue = targetStateObj.state;
           }
 
-          // Active highlighting: checks if the current URL contains the target navigation path
-          const isActive = currentPath.endsWith(item.navigation_path) || window.location.href.includes(item.navigation_path);
-
-          let itemStyle = '';
-          let iconStyle = '';
-          if (isActive) {
-            // Highlighting primary active link
-            itemStyle = `background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12) !important; border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.25) !important;`;
-            iconStyle = `color: var(--primary-color) !important;`;
-          } else if (color) {
-            // Apply matched custom threshold styles
-            itemStyle = `border-color: ${color} !important;`;
-            iconStyle = `color: ${color} !important;`;
+          if (this._checkThresholdMatch(targetValue, t.value)) {
+            if (t.color !== undefined) color = t.color;
+            if (t.icon !== undefined) icon = t.icon;
+            if (t.animation !== undefined) animation = t.animation;
+            break; // First matching rule applies
           }
+        }
+      }
 
-          // Counter value lookup
-          let counterValue = 0;
-          let showCounter = false;
+      // Active highlighting: exact normalized path match (prevents prefix/substring collisions)
+      const normPath = (p) => (p || '').split('?')[0].replace(/\/+$/, '') || '/';
+      const isActive = item.navigation_path ? normPath(currentPath) === normPath(item.navigation_path) : false;
 
-          if (item.show_counter && entityId) {
-            if (entityId.startsWith("todo.") || entityId.startsWith("calendar.")) {
-              const val = this._filteredCounts[idx];
-              counterValue = val !== undefined ? val : (stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
-            } else {
-              counterValue = stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0;
-            }
-            showCounter = counterValue > 0;
-          }
+      let itemStyle = '';
+      let iconStyle = '';
+      if (isActive) {
+        // Highlighting primary active link
+        itemStyle = `background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12) !important; border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.25) !important;`;
+        iconStyle = `color: var(--primary-color) !important;`;
+      } else if (color) {
+        // Apply matched custom threshold styles
+        itemStyle = `border-color: ${color} !important;`;
+        iconStyle = `color: ${color} !important;`;
+      }
 
-          return html`
+      // Counter value lookup
+      let counterValue = 0;
+      let showCounter = false;
+
+      if (item.show_counter && entityId) {
+        if (entityId.startsWith("todo.") || entityId.startsWith("calendar.")) {
+          const val = this._filteredCounts[idx];
+          counterValue = val !== undefined ? val : (stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
+        } else {
+          counterValue = stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0;
+        }
+        showCounter = counterValue > 0;
+      }
+
+      return html`
             <div class="nav-item ${isActive ? 'active' : ''} ${animation}" 
                  style="${itemStyle}"
                  @click="${() => this._navigate(item.navigation_path)}">
@@ -359,7 +393,7 @@ class NavigationBarCard extends HAControlThresholdBase {
               ${showCounter ? html`<span class="nav-counter" style="${color ? `background-color: ${color};` : ''}">${Math.round(counterValue)}</span>` : ''}
             </div>
           `;
-        })}
+    })}
       </div>
     `;
   }
@@ -386,10 +420,28 @@ class NavigationBarCard extends HAControlThresholdBase {
       items: [],
       ...config
     };
+    // Pre-compile regex filters for each item to avoid recompilation on every update
+    this._compiledItemFilters = (this.config.items || []).map(item => {
+      const filters = [];
+      if (item.filters) filters.push(...item.filters);
+      if (item.filter) filters.push({ pattern: item.filter, case_sensitive: item.case_sensitive });
+      return filters
+        .filter(f => f && f.pattern)
+        .map(f => {
+          try {
+            return new RegExp(f.pattern, f.case_sensitive === false ? 'i' : '');
+          } catch (e) {
+            return null;
+          }
+        })
+        .filter(Boolean);
+    });
   }
 }
 
-customElements.define("navigation-bar-card", NavigationBarCard);
+if (!customElements.get("navigation-bar-card")) {
+  customElements.define("navigation-bar-card", NavigationBarCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

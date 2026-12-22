@@ -1,10 +1,10 @@
-﻿import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.8";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.0';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
 
 /**
  * RadiatorControlCard
@@ -48,8 +48,20 @@ class RadiatorControlCard extends HAControlThresholdBase {
   }
 
   _getWatchedEntities(config) {
-    const entities = new Set(super._getWatchedEntities(config));
+    const entities = new Set();
+    if (this.config?.climate_entity) entities.add(this.config.climate_entity);
+    if (this.config?.sensor_entity) entities.add(this.config.sensor_entity);
+    if (this.config?.select_entity) entities.add(this.config.select_entity);
+    if (this.config?.timer_entity) entities.add(this.config.timer_entity);
+    if (this.config?.door_sensor_entity) entities.add(this.config.door_sensor_entity);
     entities.add(this.config?.dehumidifier_entity || 'switch.dehumidifier_power_control');
+    entities.add(this.config?.dehumidifier_run_time_entity || 'input_number.dehumidifier_run_time');
+    entities.add(this.config?.dehumidifier_threshold_entity || 'input_number.dehumidifier_cleaning_threshold');
+
+    const scanned = super._getWatchedEntities(config);
+    if (Array.isArray(scanned)) {
+      scanned.forEach(e => entities.add(e));
+    }
     return Array.from(entities);
   }
 
@@ -60,7 +72,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
    * @static
    * @returns {HTMLElement} The radiator-control-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("radiator-control-card-editor")) {
+      await import(`./radiator-control-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("radiator-control-card-editor");
   }
 
@@ -111,8 +126,36 @@ class RadiatorControlCard extends HAControlThresholdBase {
    * @private
    */
   _startTimer() {
+    if (!this._visibilityHandler && typeof document !== "undefined") {
+      this._visibilityHandler = () => {
+        if (document.hidden) {
+          this._clearTickInterval();
+        } else if (this.hass && this.config?.timer_entity && this.hass.states[this.config.timer_entity]?.state === "active") {
+          this._startTimer();
+          this.requestUpdate();
+        }
+      };
+      document.addEventListener("visibilitychange", this._visibilityHandler);
+    }
+    if (typeof document !== "undefined" && document.hidden) return;
     if (this._interval) return;
-    this._interval = setInterval(() => this.requestUpdate(), 1000);
+    this._lastTimerFormatted = null;
+    this._interval = setInterval(() => {
+      if (!this.hass || !this.config?.timer_entity || (typeof document !== "undefined" && document.hidden)) return;
+      const timerState = this.hass.states[this.config.timer_entity];
+      const formatted = this._formatTimer(timerState);
+      if (formatted !== this._lastTimerFormatted) {
+        this._lastTimerFormatted = formatted;
+        this.requestUpdate();
+      }
+    }, 1000);
+  }
+
+  _clearTickInterval() {
+    if (this._interval) {
+      clearInterval(this._interval);
+      this._interval = null;
+    }
   }
 
   /**
@@ -121,9 +164,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
    * @private
    */
   _stopTimer() {
-    if (this._interval) {
-      clearInterval(this._interval);
-      this._interval = null;
+    this._clearTickInterval();
+    if (this._visibilityHandler && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._visibilityHandler);
+      this._visibilityHandler = null;
     }
   }
 
@@ -133,6 +177,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopTimer();
+    if (this._holdTimer) {
+      clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+    }
   }
 
   /**
@@ -224,7 +272,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
   _handleAction(actionConfig) {
     if (!actionConfig) return;
     const action = actionConfig.action;
-    
+
     if (action === 'call-service' || action === 'perform-action') {
       const { service, data, target, perform_action } = actionConfig;
       const svc = service || perform_action;
@@ -289,9 +337,9 @@ class RadiatorControlCard extends HAControlThresholdBase {
     const timerState = timerEntity ? this.hass.states[timerEntity] : null;
 
     // Check heating active state
-    const isHeating = climateState.state === "heating" || 
-                      climateState.state === "heat" || 
-                      climateState.attributes.hvac_action === "heating";
+    const isHeating = climateState.state === "heating" ||
+      climateState.state === "heat" ||
+      climateState.attributes.hvac_action === "heating";
 
     const isUnavailable = climateState.state === "unavailable" || climateState.state === "unknown";
 
@@ -302,7 +350,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
     // Current Room Temperature Threshold Styling
     let currentTempText = "--";
     let badgeColor = "var(--secondary-text-color)";
-    
+
     if (sensorState && sensorState.state !== "unavailable" && sensorState.state !== "unknown") {
       const currentTemp = parseFloat(sensorState.state);
       if (!isNaN(currentTemp)) {
@@ -331,34 +379,49 @@ class RadiatorControlCard extends HAControlThresholdBase {
     const isDehumidifierUnavailable = !dehumidifierState || dehumidifierState.state === "unavailable" || dehumidifierState.state === "unknown";
 
     const modes = [
-      { 
-        name: "None", 
-        label: this._localize('none_mode'), 
-        icon: "mdi:power", 
-        color: "var(--disabled-text-color)", 
+      {
+        name: "None",
+        label: this._localize('none_mode'),
+        icon: "mdi:power",
+        color: "var(--disabled-text-color)",
         anim: "",
         disabled: false
       },
-      { 
-        name: "Heating", 
-        label: isRadiatorUnavailable ? `${this._localize('heating_mode')} (Offline)` : this._localize('heating_mode'), 
-        icon: isRadiatorUnavailable ? "mdi:cloud-off-outline" : "mdi:fire", 
-        color: "orange", 
-        anim: "pulse",
+      {
+        name: "Heating",
+        label: isRadiatorUnavailable ? `${this._localize('heating_mode')} (Offline)` : this._localize('heating_mode'),
+        icon: isRadiatorUnavailable ? "mdi:cloud-off-outline" : "mdi:fire",
+        color: "orange",
+        anim: this.config.heating_animation || "pulse",
         disabled: isRadiatorUnavailable
       },
-      { 
-        name: "Dehumidify", 
-        label: isDehumidifierUnavailable ? `${this._localize('dehumidify_mode')} (Offline)` : this._localize('dehumidify_mode'), 
-        icon: isDehumidifierUnavailable ? "mdi:cloud-off-outline" : "mdi:water-percent", 
-        color: "blue", 
-        anim: "rotating",
+      {
+        name: "Dehumidify",
+        label: isDehumidifierUnavailable ? `${this._localize('dehumidify_mode')} (Offline)` : this._localize('dehumidify_mode'),
+        icon: isDehumidifierUnavailable ? "mdi:cloud-off-outline" : "mdi:water-percent",
+        color: "blue",
+        anim: this.config.dehumidifier_animation || "rotating",
         disabled: isDehumidifierUnavailable
       }
     ];
 
-    const activeMode = selectState ? selectState.state : "None";
+    let activeMode = selectState ? selectState.state : "None";
+    if (activeMode === "None" && dehumidifierState && dehumidifierState.state === "on") {
+      activeMode = "Dehumidify";
+    }
     const timerActive = timerState && timerState.state === "active";
+
+    // Dehumidifier run hours and threshold
+    const dehumidifierRunTimeEntity = this.config.dehumidifier_run_time_entity || 'input_number.dehumidifier_run_time';
+    const dehumidifierThresholdEntity = this.config.dehumidifier_threshold_entity || 'input_number.dehumidifier_cleaning_threshold';
+
+    const runTimeState = this.hass.states[dehumidifierRunTimeEntity];
+    const thresholdState = this.hass.states[dehumidifierThresholdEntity];
+
+    const runTime = runTimeState ? parseFloat(runTimeState.state) : 0;
+    const threshold = thresholdState ? parseFloat(thresholdState.state) : 6;
+    const doorSensorEntity = this.config.door_sensor_entity;
+    const isDoorOpen = doorSensorEntity ? this.hass.states[doorSensorEntity]?.state === 'on' : false;
 
     return html`
       ${this.renderStyle('radiator-control-card.css')}
@@ -369,36 +432,56 @@ class RadiatorControlCard extends HAControlThresholdBase {
             <ha-icon class="title-icon ${isHeating ? 'heating' : ''}" icon="mdi:radiator"></ha-icon>
             <span>${this.config.name || "Radiator"}</span>
           </div>
-          <div class="temp-badge" style="color: ${badgeColor};">
-            <ha-icon icon="mdi:thermometer"></ha-icon>
-            <span>${currentTempText}</span>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            ${isDoorOpen ? html`
+              <div class="temp-badge" style="color: var(--error-color, #f44336);">
+                <ha-icon icon="mdi:door-open"></ha-icon>
+                <span>${this._localize('door_open') !== 'door_open' ? this._localize('door_open') : 'Door Open'}</span>
+              </div>
+            ` : ''}
+            <div class="temp-badge" style="color: ${badgeColor};">
+              <ha-icon icon="mdi:thermometer"></ha-icon>
+              <span>${currentTempText}</span>
+            </div>
           </div>
         </div>
 
-        <!-- Target Controller -->
-        <div class="target-controller ${isUnavailable ? 'disabled' : ''}">
-          <button class="adjust-btn" ?disabled="${isUnavailable}" @click="${() => this._adjustTemperature(-0.5)}">
-            <ha-icon icon="mdi:minus"></ha-icon>
-          </button>
-          <div class="target-display">
-            <span class="target-value">${formattedTarget}${isUnavailable ? '' : '°'}</span>
-            <span class="target-label">${this._localize('target_temp', { temp: formattedTarget }).split(' ')[0]}</span>
+        <!-- Target Controller or Dehumidifier Status -->
+        ${activeMode === 'Dehumidify' ? html`
+          <div class="dehumidifier-status-container">
+            <div class="dehumidifier-progress-bar-wrap">
+              <div class="dehumidifier-progress-bar" style="width: ${Math.min(100, (runTime / (threshold || 6)) * 100)}%;"></div>
+            </div>
+            <div class="dehumidifier-status-text">
+              <span class="status-value">${isNaN(runTime) ? '0.0' : runTime.toFixed(1)} h</span>
+              <span class="status-label">${this._localize('dehumidifier_runtime_label') || 'Dehumidifier Run Time'}</span>
+            </div>
           </div>
-          <button class="adjust-btn" ?disabled="${isUnavailable}" @click="${() => this._adjustTemperature(0.5)}">
-            <ha-icon icon="mdi:plus"></ha-icon>
-          </button>
-        </div>
+        ` : html`
+          <div class="target-controller ${isUnavailable ? 'disabled' : ''}">
+            <button class="adjust-btn" ?disabled="${isUnavailable}" @click="${() => this._adjustTemperature(-0.5)}">
+              <ha-icon icon="mdi:minus"></ha-icon>
+            </button>
+            <div class="target-display">
+              <span class="target-value">${formattedTarget}${isUnavailable ? '' : '°'}</span>
+              <span class="target-label">${this._localize('target_temp', { temp: formattedTarget }).split(' ')[0]}</span>
+            </div>
+            <button class="adjust-btn" ?disabled="${isUnavailable}" @click="${() => this._adjustTemperature(0.5)}">
+              <ha-icon icon="mdi:plus"></ha-icon>
+            </button>
+          </div>
+        `}
 
         <!-- Mode Segmented Selector -->
         <div class="mode-selector">
           ${modes.map(mode => {
-            const isActive = activeMode === mode.name;
-            const isDisabled = mode.disabled;
-            const style = isActive
-              ? `background-color: ${mode.color}; color: white;`
-              : ``;
+      const isActive = activeMode === mode.name;
+      const isDisabled = mode.disabled;
+      const style = isActive
+        ? `background-color: ${mode.color}; color: white;`
+        : ``;
 
-            return html`
+      return html`
               <div class="mode-btn ${isActive ? 'active ' + mode.anim : ''} ${isDisabled ? 'disabled' : ''}"
                    style="${style}"
                    @click="${() => !isDisabled && this._selectOption(mode.name)}"
@@ -409,15 +492,15 @@ class RadiatorControlCard extends HAControlThresholdBase {
                 <span class="mode-label">${mode.label}</span>
               </div>
             `;
-          })}
+    })}
         </div>
 
         <!-- Timer Countdowns -->
         ${timerActive ? html`
           <div class="timer-container" @click="${(e) => {
-            e.stopPropagation();
-            this.hass.callService('timer', 'pause', { entity_id: timerEntity });
-          }}" style="cursor: pointer;">
+          e.stopPropagation();
+          this.hass.callService('timer', 'pause', { entity_id: timerEntity });
+        }}" style="cursor: pointer;">
             <ha-icon icon="mdi:clock-outline"></ha-icon>
             <span>${this._localize('timer_label')}: ${this._formatTimer(timerState)}</span>
           </div>
@@ -435,6 +518,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
     if (!config.climate_entity) {
       throw new Error("You must configure 'climate_entity'");
     }
+    this._watchedEntities = null;
     this.config = {
       name: "Radiator",
       temperature_thresholds: [],
@@ -443,7 +527,9 @@ class RadiatorControlCard extends HAControlThresholdBase {
   }
 }
 
-customElements.define("radiator-control-card", RadiatorControlCard);
+if (!customElements.get("radiator-control-card")) {
+  customElements.define("radiator-control-card", RadiatorControlCard);
+}
 
 window.customCards = window.customCards || [];
 window.customCards.push({

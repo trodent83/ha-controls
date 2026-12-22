@@ -1,10 +1,10 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
 
 /**
  * TaskListCardEditor
@@ -23,8 +23,8 @@ class TaskListCardEditor extends HAControlBase {
    * @returns {Object} LitElement properties definition
    */
   static get properties() {
-    return { 
-      ...super.properties, 
+    return {
+      ...super.properties,
       _config: { type: Object },
       _activeTab: { type: String }
     };
@@ -84,6 +84,8 @@ class TaskListCardEditor extends HAControlBase {
       "show_refresh_button",
       "show_delete_completed_button",
       "block_future_toggles",
+      "hold_action",
+      "hold_delay_ms",
       "show_due_date",
       "show_description",
       "show_due_in_days",
@@ -117,8 +119,8 @@ class TaskListCardEditor extends HAControlBase {
     const value = target.checked !== undefined ? target.checked : target.value;
 
     if (configValue) {
-        this._config = { ...this._config, [configValue]: value };
-        this._fireConfigChanged();
+      this._config = { ...this._config, [configValue]: value };
+      this._fireConfigChanged();
     }
   }
 
@@ -150,7 +152,7 @@ class TaskListCardEditor extends HAControlBase {
     const entities = this._getEntities();
     entities.push("");
     this._config = { ...this._config, entities };
-      this._fireConfigChanged();
+    this._fireConfigChanged();
   }
 
   /**
@@ -162,7 +164,7 @@ class TaskListCardEditor extends HAControlBase {
   _addFilter(index) {
     const entities = this._getEntities();
     let entityConf = typeof entities[index] === 'object' ? { ...entities[index] } : { entity: entities[index] };
-    
+
     if (!entityConf.filters) {
       entityConf.filters = [];
       if (entityConf.filter) {
@@ -187,14 +189,14 @@ class TaskListCardEditor extends HAControlBase {
   _removeFilter(entityIndex, filterIndex) {
     const entities = this._getEntities();
     let entityConf = typeof entities[entityIndex] === 'object' ? { ...entities[entityIndex] } : { entity: entities[entityIndex] };
-    
+
     if (entityConf.filters) {
       entityConf.filters.splice(filterIndex, 1);
     } else if (entityConf.filter && filterIndex === 0) {
       delete entityConf.filter;
       delete entityConf.case_sensitive;
     }
-    
+
     entities[entityIndex] = entityConf;
     this._config = { ...this._config, entities };
     this._fireConfigChanged();
@@ -212,7 +214,7 @@ class TaskListCardEditor extends HAControlBase {
   _filterChanged(ev, entityIndex, filterIndex, prop) {
     const entities = this._getEntities();
     let entityConf = typeof entities[entityIndex] === 'object' ? { ...entities[entityIndex] } : { entity: entities[entityIndex] };
-    
+
     if (!entityConf.filters) {
       entityConf.filters = [];
       if (entityConf.filter) {
@@ -221,7 +223,7 @@ class TaskListCardEditor extends HAControlBase {
         delete entityConf.case_sensitive;
       }
     }
-    
+
     entityConf.filters[filterIndex] = { ...entityConf.filters[filterIndex], [prop]: ev.target[prop === 'case_sensitive' ? 'checked' : 'value'] };
     entities[entityIndex] = entityConf;
     this._config = { ...this._config, entities };
@@ -357,7 +359,7 @@ class TaskListCardEditor extends HAControlBase {
     if (this._config.day_separator_color !== undefined) cleaned.day_separator_color = this._config.day_separator_color;
     if (this._config.due_in_days_separator_color !== undefined) cleaned.due_in_days_separator_color = this._config.due_in_days_separator_color;
     if (this._config.source_color !== undefined) cleaned.source_color = this._config.source_color;
-    
+
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
         if (typeof ent === 'object') {
@@ -368,7 +370,7 @@ class TaskListCardEditor extends HAControlBase {
         return ent;
       });
     }
-    
+
     if (this._config.due_date_colors && Array.isArray(this._config.due_date_colors)) {
       cleaned.due_date_colors = this._config.due_date_colors.map(rule => {
         const r = {};
@@ -378,7 +380,8 @@ class TaskListCardEditor extends HAControlBase {
         return r;
       });
     }
-    
+
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -461,41 +464,31 @@ class TaskListCardEditor extends HAControlBase {
                 @input="${this._valueChanged}"
               ></ha-input>
               <div class="switches-grid">
-                <ha-formfield label="${this._localize('show_no_due_date')}">
-                  <ha-switch
-                    .checked="${this._config.show_no_due_date !== false}"
-                    .configValue="${'show_no_due_date'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_completed')}">
-                  <ha-switch
-                    .checked="${this._config.show_completed !== false}"
-                    .configValue="${'show_completed'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_refresh_button')}">
-                  <ha-switch
-                    .checked="${this._config.show_refresh_button === true}"
-                    .configValue="${'show_refresh_button'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_delete_completed_button')}">
-                  <ha-switch
-                    .checked="${this._config.show_delete_completed_button === true}"
-                    .configValue="${'show_delete_completed_button'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('block_future_toggles')}">
-                  <ha-switch
-                    .checked="${this._config.block_future_toggles !== false}"
-                    .configValue="${'block_future_toggles'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
+                <ha-switch
+                  .checked="${this._config.show_no_due_date !== false}"
+                  .configValue="${'show_no_due_date'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_no_due_date')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_completed !== false}"
+                  .configValue="${'show_completed'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_completed')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_refresh_button === true}"
+                  .configValue="${'show_refresh_button'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_refresh_button')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_delete_completed_button === true}"
+                  .configValue="${'show_delete_completed_button'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_delete_completed_button')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.block_future_toggles !== false}"
+                  .configValue="${'block_future_toggles'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('block_future_toggles')}</ha-switch>
               </div>
           </div>
         </div>
@@ -506,17 +499,17 @@ class TaskListCardEditor extends HAControlBase {
           <ha-expansion-panel header="${this._localize('entities')}" outlined expanded class="panel">
             <div class="entities-list">
               ${entities.map((entityConf, index) => {
-                const entityId = typeof entityConf === 'object' ? entityConf.entity : entityConf;
-                let filters = [];
-                if (typeof entityConf === 'object') {
-                  if (entityConf.filters) {
-                    filters = entityConf.filters;
-                  } else if (entityConf.filter) {
-                    filters = [{ pattern: entityConf.filter, case_sensitive: entityConf.case_sensitive !== false }];
-                  }
-                }
+      const entityId = typeof entityConf === 'object' ? entityConf.entity : entityConf;
+      let filters = [];
+      if (typeof entityConf === 'object') {
+        if (entityConf.filters) {
+          filters = entityConf.filters;
+        } else if (entityConf.filter) {
+          filters = [{ pattern: entityConf.filter, case_sensitive: entityConf.case_sensitive !== false }];
+        }
+      }
 
-                return html`
+      return html`
                 <div class="entity-row-container">
                   <div class="entity-row">
                     <ha-entity-picker
@@ -537,12 +530,10 @@ class TaskListCardEditor extends HAControlBase {
                           .value="${filter.pattern || ''}"
                           @input="${(e) => this._filterChanged(e, index, filterIndex, 'pattern')}"
                         ></ha-input>
-                        <ha-formfield label="${this._localize('case_sensitive')}">
-                          <ha-switch
-                            .checked="${filter.case_sensitive !== false}"
-                            @change="${(e) => this._filterChanged(e, index, filterIndex, 'case_sensitive')}"
-                          ></ha-switch>
-                        </ha-formfield>
+                        <ha-switch
+                          .checked="${filter.case_sensitive !== false}"
+                          @change="${(e) => this._filterChanged(e, index, filterIndex, 'case_sensitive')}"
+                        >${this._localize('case_sensitive')}</ha-switch>
                         <ha-icon-button
                           @click="${() => this._removeFilter(index, filterIndex)}"
                         ><ha-icon icon="mdi:delete-outline"></ha-icon></ha-icon-button>
@@ -553,7 +544,7 @@ class TaskListCardEditor extends HAControlBase {
                 </div>
               `})}
               <div class="add-button">
-                <ha-button raised @click="${this._addEntity}">
+                <ha-button appearance="filled" @click="${this._addEntity}">
                   <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
                   ${this._localize('add_entity')}
                 </ha-button>
@@ -573,23 +564,22 @@ class TaskListCardEditor extends HAControlBase {
                   label="${this._localize('operator')}"
                   class="operator"
                   .value="${rule.operator || '<='}"
-                  @closed="${(e) => {
-                    e.stopPropagation();
-                    const target = e.target;
-                    if (target.value !== undefined && target.value !== rule.operator) {
-                      this._dueDateColorChanged({ target }, index, 'operator');
-                    }
-                  }}"
-                  fixedMenuPosition
-                  naturalMenuWidth
-                >
-                  <ha-list-item value="=">=</ha-list-item>
-                  <ha-list-item value="<>">&lt;&gt;</ha-list-item>
-                  <ha-list-item value="<">&lt;</ha-list-item>
-                  <ha-list-item value="<=">&lt;=</ha-list-item>
-                  <ha-list-item value=">">&gt;</ha-list-item>
-                  <ha-list-item value=">=">&gt;=</ha-list-item>
-                </ha-select>
+                  .options=${[
+          { value: "=", label: "=" },
+          { value: "<>", label: "<>" },
+          { value: "<", label: "<" },
+          { value: "<=", label: "<=" },
+          { value: ">", label: ">" },
+          { value: ">=", label: ">=" }
+        ]}
+                  @selected="${(e) => {
+          const val = e.detail?.value ?? e.target?.value;
+          if (val !== undefined && val !== rule.operator) {
+            this._dueDateColorChanged({ target: { value: val } }, index, 'operator');
+          }
+        }}"
+                  @closed="${(e) => e.stopPropagation()}"
+                ></ha-select>
                 <ha-input
                   label="${this._localize('days')}"
                   type="number"
@@ -609,7 +599,7 @@ class TaskListCardEditor extends HAControlBase {
               </div>
             `)}
             <div class="add-button">
-              <ha-button raised @click="${this._addDueDateColor}">
+              <ha-button appearance="filled" @click="${this._addDueDateColor}">
                 <ha-icon icon="mdi:plus" slot="icon"></ha-icon>
                 ${this._localize('add_rule')}
               </ha-button>
@@ -624,60 +614,49 @@ class TaskListCardEditor extends HAControlBase {
           <ha-expansion-panel header="${this._localize('appearance')}" outlined expanded class="panel">
             <div class="options">
               <div class="switches-grid">
-                <ha-formfield label="${this._localize('show_due_date')}">
-                  <ha-switch
-                    .checked="${this._config.show_due_date !== false}"
-                    .configValue="${'show_due_date'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_description')}">
-                  <ha-switch
-                    .checked="${this._config.show_description === true}"
-                    .configValue="${'show_description'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_due_in_days')}">
-                  <ha-switch
-                    .checked="${this._config.show_due_in_days === true}"
-                    .configValue="${'show_due_in_days'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('merge_tasks_same_day')}">
-                  <ha-switch
-                    .checked="${this._config.merge_tasks_same_day === true}"
-                    .configValue="${'merge_tasks_same_day'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
-                <ha-formfield label="${this._localize('show_source')}">
-                  <ha-switch
-                    .checked="${this._config.show_source === true}"
-                    .configValue="${'show_source'}"
-                    @change="${this._valueChanged}"
-                  ></ha-switch>
-                </ha-formfield>
+                <ha-switch
+                  .checked="${this._config.show_due_date !== false}"
+                  .configValue="${'show_due_date'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_due_date')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_description === true}"
+                  .configValue="${'show_description'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_description')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_due_in_days === true}"
+                  .configValue="${'show_due_in_days'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_due_in_days')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.merge_tasks_same_day === true}"
+                  .configValue="${'merge_tasks_same_day'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('merge_tasks_same_day')}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.show_source === true}"
+                  .configValue="${'show_source'}"
+                  @change="${this._valueChanged}"
+                >${this._localize('show_source')}</ha-switch>
               </div>
               <ha-select
                 label="${this._localize('separator_mode')}"
                 .value="${this._config.separator_mode || 'day'}"
                 .configValue="${'separator_mode'}"
-                @closed="${(e) => {
-                  e.stopPropagation();
-                  const target = e.target;
-                  if (target.value !== undefined && target.value !== this._config.separator_mode) {
-                    this._valueChanged({ target });
-                  }
-                }}"
-                fixedMenuPosition
-                naturalMenuWidth
-              >
-                <ha-list-item value="day">${this._localize('day')}</ha-list-item>
-                <ha-list-item value="week">${this._localize('week')}</ha-list-item>
-                <ha-list-item value="month">${this._localize('month')}</ha-list-item>
-              </ha-select>
+                .options=${[
+          { value: "day", label: this._localize('day') },
+          { value: "week", label: this._localize('week') },
+          { value: "month", label: this._localize('month') }
+        ]}
+                @selected="${(e) => {
+          const val = e.detail?.value ?? e.target?.value;
+          if (val !== undefined && val !== this._config.separator_mode) {
+            this._valueChanged({ target: { configValue: 'separator_mode', value: val } });
+          }
+        }}"
+                @closed="${(e) => e.stopPropagation()}"
+              ></ha-select>
               <ha-input
                 label="${this._localize('default_color')}"
                 .value="${this._config.default_due_date_color || ''}"
@@ -720,11 +699,11 @@ class TaskListCardEditor extends HAControlBase {
       ` : ''}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>
@@ -733,4 +712,6 @@ class TaskListCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("task-list-card-editor", TaskListCardEditor);
+if (!customElements.get("task-list-card-editor")) {
+  customElements.define("task-list-card-editor", TaskListCardEditor);
+}

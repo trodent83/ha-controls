@@ -1,4 +1,4 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * ConstantTextFeatureEditor
@@ -105,4 +105,6 @@ class ConstantTextFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("constant-text-feature-editor", ConstantTextFeatureEditor);
+if (!customElements.get("constant-text-feature-editor")) {
+  customElements.define("constant-text-feature-editor", ConstantTextFeatureEditor);
+}

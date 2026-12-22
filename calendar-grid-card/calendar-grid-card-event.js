@@ -1,4 +1,4 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -75,7 +75,7 @@ class CalendarGridCardEvent extends HAControlBase {
      */
     render() {
         if (!this.event || !this.day) return html``;
-        
+
         const lang = this.hass ? this.hass.language : undefined;
         const timeStr = this.event.getTimeStr(this.day, lang);
         const now = new Date();
@@ -122,4 +122,6 @@ class CalendarGridCardEvent extends HAControlBase {
         this.dispatchEvent(new CustomEvent('event-click', { detail: { event: this.event } }));
     }
 }
-customElements.define("calendar-grid-card-event", CalendarGridCardEvent);
+if (!customElements.get("calendar-grid-card-event")) {
+  customElements.define("calendar-grid-card-event", CalendarGridCardEvent);
+}

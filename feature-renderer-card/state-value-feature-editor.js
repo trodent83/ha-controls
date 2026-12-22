@@ -1,4 +1,4 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * StateValueFeatureEditor
@@ -187,29 +187,28 @@ class StateValueFeatureEditor extends HAControlBase {
                 style="flex: 1;"
                 label="${this._localize('animation')}"
                 .value=${thresh.animation || ""}
-                @closed=${(e) => {
-                  e.stopPropagation();
-                  const target = e.target;
-                  if (target.value !== undefined && target.value !== thresh.animation) {
-                    this._updateThreshold(idx, 'animation', target.value);
+                .options=${[
+                  { value: "", label: this._localize('none') },
+                  { value: "blink", label: this._localize('blink') },
+                  { value: "pulse", label: this._localize('pulse') },
+                  { value: "shake", label: this._localize('shake') },
+                  { value: "bounce", label: this._localize('bounce') },
+                  { value: "flash", label: this._localize('flash') },
+                  { value: "float", label: this._localize('float') }
+                ]}
+                @selected=${(e) => {
+                  const val = e.detail?.value ?? e.target?.value;
+                  if (val !== undefined && val !== thresh.animation) {
+                    this._updateThreshold(idx, 'animation', val);
                   }
                 }}
-                fixedMenuPosition
-                naturalMenuWidth
-              >
-                <ha-list-item value="">${this._localize('none')}</ha-list-item>
-                <ha-list-item value="blink">${this._localize('blink')}</ha-list-item>
-                <ha-list-item value="pulse">${this._localize('pulse')}</ha-list-item>
-                <ha-list-item value="shake">${this._localize('shake')}</ha-list-item>
-                <ha-list-item value="bounce">${this._localize('bounce')}</ha-list-item>
-                <ha-list-item value="flash">${this._localize('flash')}</ha-list-item>
-                <ha-list-item value="float">${this._localize('float')}</ha-list-item>
-              </ha-select>
+                @closed=${(e) => e.stopPropagation()}
+              ></ha-select>
             </div>
           </div>
         `)}
 
-        <ha-button raised @click=${this._addThreshold}>
+        <ha-button appearance="filled" @click=${this._addThreshold}>
           <ha-icon icon="mdi:plus" slot="icon"></ha-icon> ${this._localize('add_threshold')}
         </ha-button>
       </div>
@@ -217,4 +216,6 @@ class StateValueFeatureEditor extends HAControlBase {
   }
 }
 
-customElements.define("state-value-feature-editor", StateValueFeatureEditor);
+if (!customElements.get("state-value-feature-editor")) {
+  customElements.define("state-value-feature-editor", StateValueFeatureEditor);
+}

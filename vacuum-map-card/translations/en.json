@@ -36,5 +36,9 @@
   "width": "Width (%)",
   "height": "Height (%)",
   "color": "Color",
-  "show_names": "Show Room Names"
+  "show_names": "Show Room Names",
+  "clean": "Clean Config",
+  "general": "General",
+  "reset": "Reset",
+  "rooms": "Rooms"
 }

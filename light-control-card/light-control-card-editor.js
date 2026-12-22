@@ -1,4 +1,4 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
@@ -81,6 +81,7 @@ class LightControlCardEditor extends HAControlBase {
     addIfDiff("show_color_control", true);
     addIfDiff("use_light_color", true);
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -147,11 +148,11 @@ class LightControlCardEditor extends HAControlBase {
       </div>
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>
@@ -160,4 +161,6 @@ class LightControlCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("light-control-card-editor", LightControlCardEditor);
+if (!customElements.get("light-control-card-editor")) {
+  customElements.define("light-control-card-editor", LightControlCardEditor);
+}

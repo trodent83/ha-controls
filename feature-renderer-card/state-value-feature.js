@@ -1,10 +1,11 @@
-﻿import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.6.8";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.3";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.6";
 
 /**
  * StateValueFeature
@@ -49,7 +50,10 @@ class StateValueFeature extends HAControlThresholdBase {
    * @static
    * @returns {HTMLElement} The state-value-feature-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("state-value-feature-editor")) {
+      await import(`./state-value-feature-editor.js?v=${VERSION}`);
+    }
     return document.createElement("state-value-feature-editor");
   }
 
@@ -68,7 +72,9 @@ class StateValueFeature extends HAControlThresholdBase {
       font_size: "",
       font_weight: "normal",
       text_align: "center",
-      thresholds: []
+      thresholds: [],
+      state_colors: {},
+      state_animations: {}
     };
   }
 
@@ -77,6 +83,29 @@ class StateValueFeature extends HAControlThresholdBase {
    * 
    * @param {Object} config - Raw feature config
    */
+  /**
+   * Evaluates JavaScript expression securely in a local closure scope.
+   * 
+   * @param {string} expr - Expression string
+   * @param {Object} stateObj - Entity state object
+   * @private
+   * @returns {any} Result of evaluation
+   */
+  _evalExpression(expr, stateObj) {
+    if (!expr) return undefined;
+    try {
+      return evaluateExpression(expr, {
+        hass: this.hass,
+        entity: stateObj,
+        state: stateObj?.state,
+        attributes: stateObj?.attributes || {}
+      });
+    } catch (e) {
+      console.error("[StateValueFeature] Error evaluating expression:", expr, e);
+      return undefined;
+    }
+  }
+
   setConfig(config) {
     this.config = config;
   }
@@ -102,13 +131,46 @@ class StateValueFeature extends HAControlThresholdBase {
       ? this.hass.formatEntityState(stateObj)
       : stateObj.state;
 
-    // Threshold evaluation on raw state
+    // Evaluate expressions or fallback to static configuration
+    let prefix = this.config.prefix || '';
+    if (this.config.prefix_expression) {
+      prefix = this._evalExpression(this.config.prefix_expression, stateObj) ?? prefix;
+    }
+
+    let suffix = this.config.suffix || '';
+    if (this.config.suffix_expression) {
+      suffix = this._evalExpression(this.config.suffix_expression, stateObj) ?? suffix;
+    }
+
+    // Threshold or expression evaluation on raw state
     const rawState = stateObj.state;
-    const matchedColor = this._getMatchedProperty(rawState, this.config.thresholds, 'color');
-    const matchedAnim = this._getMatchedProperty(rawState, this.config.thresholds, 'animation');
+
+    let matchedColor = undefined;
+    if (this.config.color_expression) {
+      matchedColor = this._evalExpression(this.config.color_expression, stateObj);
+    }
+    if (matchedColor == null) {
+      matchedColor = this._getMatchedProperty(rawState, this.config.thresholds, 'color');
+    }
+    if (matchedColor == null && rawState !== undefined && this.config.state_colors) {
+      const lowerVal = String(rawState).toLowerCase();
+      matchedColor = this.config.state_colors[lowerVal] ?? this.config.state_colors[rawState];
+    }
+
+    let matchedAnim = undefined;
+    if (this.config.animation_expression) {
+      matchedAnim = this._evalExpression(this.config.animation_expression, stateObj);
+    }
+    if (matchedAnim == null) {
+      matchedAnim = this._getMatchedProperty(rawState, this.config.thresholds, 'animation');
+    }
+    if (matchedAnim == null && rawState !== undefined && this.config.state_animations) {
+      const lowerVal = String(rawState).toLowerCase();
+      matchedAnim = this.config.state_animations[lowerVal] ?? this.config.state_animations[rawState];
+    }
 
     const featureColor = matchedColor || this.config.color || this.color || 'inherit';
-    const matchedAnimClass = matchedAnim || '';
+    const matchedAnimClass = matchedAnim || this.config.animation || '';
 
     const style = `
       color: ${featureColor};
@@ -116,9 +178,6 @@ class StateValueFeature extends HAControlThresholdBase {
       font-weight: ${this.config.font_weight || 'normal'};
       text-align: ${this.config.text_align || 'center'};
     `;
-
-    const prefix = this.config.prefix || '';
-    const suffix = this.config.suffix || '';
 
     // Prevent double-rendering units if the formatted displayValue already contains the unit/suffix
     let finalSuffix = suffix;
@@ -140,7 +199,9 @@ class StateValueFeature extends HAControlThresholdBase {
   }
 }
 
-customElements.define("state-value-feature", StateValueFeature);
+if (!customElements.get("state-value-feature")) {
+  customElements.define("state-value-feature", StateValueFeature);
+}
 
 window.customCardFeatures = window.customCardFeatures || [];
 window.customCardFeatures.push({

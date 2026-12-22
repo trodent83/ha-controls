@@ -29,6 +29,7 @@ Unlike basic custom cards, this repository implements a unified framework design
 | [**`multi-state-card`**](docs/multi-state-card.md) | Interactive grid layout representing various entity buttons entirely driven by features. | Interactive tap/hold actions, conditional feature rendering, and dynamic configuration via nested features. |
 | [**`navigation-bar-card`**](docs/navigation-bar-card.md) | A custom horizontal navigation bar with dynamic alerts, colors, and badge counters. | Auto-detects active dashboard tab, watches entity states with priority thresholds, and shows notification counters. |
 | [**`light-control-card`**](docs/light-control-card.md) | A premium glassmorphic control card for smart lights. | Vertical/horizontal layouts, inline brightness sliders, warm-to-cool Kelvin temperature ranges, and rainbow hue sliders. |
+| [**`vgn-departure-card`**](docs/vgn-departure-card.md) | Real-time bus departure tracking card for the VGN/VAG public transit network. | Live EFA/VAG API polling, automatic input_number helper countdown synchronization for automations, time window & weekday filtering, and visual configuration editor. |
 | [**`fit-grid-layout`**](docs/fit-grid-layout.md) | A custom viewport-fitting layout engine using CSS Grid with dynamic popup overlays. | Dynamic auto-scaling down using CSS transforms to fit viewports, built-in visual editor, and centered 1:1 scale popup overlays with background dim/blur blocking. |
 
 ---
@@ -144,14 +145,12 @@ options_config:
 To build the rich visual configuration editors and card controls, this project relies on the following standard Home Assistant frontend custom elements:
 
 - **`ha-card`**: Unified background wrapper card styling.
-- **`ha-button`**: Standard interactive configuration actions/buttons.
+- **`ha-button`**: Standard interactive configuration actions/buttons (Web Awesome `appearance` and `variant` attributes).
 - **`ha-icon-button`**: Icon-based visual action buttons.
 - **`ha-icon`**: Component for displaying standard Material Design Icons (`mdi:*`).
 - **`ha-input`**: Core input element used for textual and numeric configurations.
-- **`ha-select`**: Dropdown select container.
-- **`ha-list-item`**: Selectable options inside dropdown menus.
-- **`ha-switch`**: Standard toggle switches.
-- **`ha-formfield`**: Form wrappers supplying interactive label rows.
+- **`ha-select`**: Dropdown select container using declarative `.options` arrays and `@selected` events.
+- **`ha-switch`**: Standard toggle switches (with label text placed directly inside the default slot).
 - **`ha-form`**: Dynamic schema-based configuration selector layout engine.
 - **`ha-expansion-panel`**: Collapsible container for grouping editor settings categories.
 - **`ha-entity-picker`**: Entity search and selection input.
@@ -188,6 +187,17 @@ Each card is split into modular components for easier code maintenance:
 ### Translation Pattern
 
 To add support for a new language, create a file under `translations/` named with your language's ISO code (e.g. `de.json`, `fr.json`) mapping the key/values defined in the English fallback (`en.json`).
+
+### 🧪 Running Tests
+
+Automated regression and unit tests run with Node's native test runner without any external dependencies:
+
+```bash
+npm test
+# or: node --test tests/test_task_list_card.js tests/test_vgn_departure_card.js
+```
+
+See [tests/README.md](tests/README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for full testing guides and architecture.
 
 ---
 

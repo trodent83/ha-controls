@@ -1,10 +1,10 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.26';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.52';
 
 /**
  * RoomStatusCardEditor
@@ -66,6 +66,8 @@ class RoomStatusCardEditor extends HAControlBase {
       "header_settings",
       "show_header",
       "show_icon",
+      "show_background",
+      "has_background",
       "badges"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
@@ -131,11 +133,11 @@ class RoomStatusCardEditor extends HAControlBase {
   _moveBadge(index, direction) {
     const badges = [...(this._config.badges || [])];
     if (index + direction < 0 || index + direction >= badges.length) return;
-    
+
     const temp = badges[index];
     badges[index] = badges[index + direction];
     badges[index + direction] = temp;
-    
+
     this._config = { ...this._config, badges };
     this._fireConfigChanged();
   }
@@ -248,12 +250,13 @@ class RoomStatusCardEditor extends HAControlBase {
    */
   _schema() {
     return [
-      { 
-        name: "", 
-        type: "grid", 
+      {
+        name: "",
+        type: "grid",
         schema: [
           { name: "name", label: this._localize('room_name'), selector: { text: {} } },
           { name: "icon", label: this._localize('icon'), selector: { icon: {} } },
+          { name: "show_background", label: this._localize('show_background') || "Show Card Background", selector: { boolean: {} } },
         ]
       },
       {
@@ -299,6 +302,7 @@ class RoomStatusCardEditor extends HAControlBase {
     };
     addIfDiff("name", "Room");
     addIfDiff("icon", "mdi:home");
+    addIfDiff("show_background", false);
     if (this._config.header_settings !== undefined) {
       cleaned.header_settings = {};
       if (this._config.header_settings.show_header !== undefined) {
@@ -311,7 +315,7 @@ class RoomStatusCardEditor extends HAControlBase {
         cleaned.header_settings.heading_style = this._config.header_settings.heading_style;
       }
     }
-    
+
     if (this._config.badges && Array.isArray(this._config.badges)) {
       cleaned.badges = this._config.badges.map(badge => {
         const b = {};
@@ -321,7 +325,8 @@ class RoomStatusCardEditor extends HAControlBase {
         return b;
       });
     }
-    
+
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -373,12 +378,12 @@ class RoomStatusCardEditor extends HAControlBase {
         <ha-form
           .hass=${this.hass}
           .data=${{
-            ...this._config,
-            header_settings: {
-              heading_style: 'subtitle',
-              ...this._config.header_settings
-            }
-          }}
+          ...this._config,
+          header_settings: {
+            heading_style: 'subtitle',
+            ...this._config.header_settings
+          }
+        }}
           .schema=${this._schema()}
           .computeLabel=${(schema) => schema.label || schema.name}
           @value-changed=${this._valueChanged}
@@ -387,18 +392,18 @@ class RoomStatusCardEditor extends HAControlBase {
         <div class="badges-section" style="margin-top: 0;">
           <h3>${this._localize('badges')}</h3>
           ${badges.map((badge, idx) => {
-            const entityId = badge.entity;
-            const stateObj = entityId && this.hass ? this.hass.states[entityId] : null;
-            const friendlyName = stateObj?.attributes?.friendly_name || entityId;
-            
-            const badgeSchema = [
-              { name: "entity", selector: { entity: {} } },
-              { name: "color", label: this._localize('default_color') || 'Color', selector: { text: {} } }
-            ];
-            
-            const badgeData = { ...badge };
+          const entityId = badge.entity;
+          const stateObj = entityId && this.hass ? this.hass.states[entityId] : null;
+          const friendlyName = this._getEntityName(stateObj, entityId);
 
-            return html`
+          const badgeSchema = [
+            { name: "entity", selector: { entity: {} } },
+            { name: "color", label: this._localize('default_color') || 'Color', selector: { text: {} } }
+          ];
+
+          const badgeData = { ...badge };
+
+          return html`
               <ha-expansion-panel outlined style="margin-bottom: 12px; display: block;">
                 <div slot="header" class="badge-header" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
                   <span>${friendlyName || this._localize('badge_num', { num: idx + 1 })}</span>
@@ -443,9 +448,9 @@ class RoomStatusCardEditor extends HAControlBase {
                             .hass=${this.hass}
                             .config=${feature}
                             @config-changed=${(e) => {
-                              e.stopPropagation();
-                              this._updateFeature(idx, fIdx, e.detail.config);
-                            }}
+              e.stopPropagation();
+              this._updateFeature(idx, fIdx, e.detail.config);
+            }}
                           ></feature-renderer-editor-card>
                         </div>
                       `)}
@@ -462,20 +467,20 @@ class RoomStatusCardEditor extends HAControlBase {
                 </div>
               </ha-expansion-panel>
             `;
-          })}
+        })}
           
-          <ha-button raised @click=${this._addBadge} style="margin-top: 8px;">
+          <ha-button appearance="filled" @click=${this._addBadge} style="margin-top: 8px;">
             <ha-icon icon="mdi:plus" slot="icon"></ha-icon> ${this._localize('add_badge')}
           </ha-button>
         </div>
       `}
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           ${this._localize('clean') || 'Clean'}
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           ${this._localize('reset') || 'Reset'}
         </ha-button>
@@ -484,4 +489,6 @@ class RoomStatusCardEditor extends HAControlBase {
   }
 }
 
-customElements.define("room-status-card-editor", RoomStatusCardEditor);
+if (!customElements.get("room-status-card-editor")) {
+  customElements.define("room-status-card-editor", RoomStatusCardEditor);
+}

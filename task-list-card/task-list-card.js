@@ -1,10 +1,10 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
 
 import { Task } from "../utilities/task/task-dto-task.js?v=1.0.22";
 import { Day } from "../utilities/task/task-dto-day.js?v=1.0.22";
@@ -27,7 +27,7 @@ class TaskListCard extends HAControlBase {
    * @returns {Object} LitElement properties definition
    */
   static get properties() {
-    return { ...super.properties, config: {}, _groups: { state: true }, _processing: { state: true } };
+    return { ...super.properties, config: {}, _groups: { state: true }, _processing: { state: true }, _fallbackPopupTask: { state: true } };
   }
 
   /**
@@ -51,7 +51,10 @@ class TaskListCard extends HAControlBase {
    * @static
    * @returns {HTMLElement} The task-list-card-editor configuration element
    */
-  static getConfigElement() {
+  static async getConfigElement() {
+    if (!customElements.get("task-list-card-editor")) {
+      await import(`./task-list-card-editor.js?v=${VERSION}`);
+    }
     return document.createElement("task-list-card-editor");
   }
 
@@ -97,11 +100,17 @@ class TaskListCard extends HAControlBase {
       separator_mode: 'day',
       icon: 'mdi:calendar-check',
       block_future_toggles: true,
+      hold_action: 'delay',
+      hold_delay_ms: 500,
       ...config
     };
-    this._groups = [];
+    this._groups = null;
     this._toggledItems = [];
-    this._processing = null;
+    this._processing = 'loading';
+    // Memoize entity list so _getEntities() doesn't reconstruct the array on every call
+    this._entities = (this.config.entities || (this.config.entity ? [this.config.entity] : []))
+      .map(e => (typeof e === 'object' ? e.entity : e));
+    this._hassEntityChanged = false;
     this._fetchItems();
   }
 
@@ -136,13 +145,19 @@ class TaskListCard extends HAControlBase {
       return true;
     }
 
+    const oldHass = changedProps.get("hass");
+    if (!oldHass) {
+      this._hassEntityChanged = true;
+      return true;
+    }
+
     const entities = this._getEntities();
     let hasChanged = false;
     let ignoredCount = 0;
     let changeCount = 0;
 
     for (const entityId of entities) {
-      const oldState = changedProps.get("hass")?.states[entityId];
+      const oldState = oldHass.states[entityId];
       const newState = this.hass.states[entityId];
 
       if (!newState || ["unavailable", "unknown"].includes(newState.state)) {
@@ -160,6 +175,9 @@ class TaskListCard extends HAControlBase {
         }
       }
     }
+
+    // Record result so updated() can skip its own duplicate scan
+    this._hassEntityChanged = hasChanged && changeCount !== ignoredCount;
 
     if (hasChanged && changeCount === ignoredCount) {
       return false;
@@ -191,34 +209,19 @@ class TaskListCard extends HAControlBase {
   updated(changedProps) {
     super.updated(changedProps);
     if (!changedProps.has("hass")) { return; }
-    
+
     const oldHass = changedProps.get("hass");
     if (!oldHass) {
-      // First update cycle. Since setConfig is called before hass is set,
-      // the initial fetch in setConfig was skipped. We perform the fetch now.
+      // First update cycle - hass set for the first time, trigger initial fetch
       this._fetchItems();
       return;
     }
 
-    const entities = this._getEntities();
-    let hasChanged = false;
+    // Reuse the flag set in shouldUpdate to avoid a duplicate entity scan
+    if (!this._hassEntityChanged) { return; }
+    this._hassEntityChanged = false;
 
-    for (const entityId of entities) {
-      const oldState = oldHass.states[entityId];
-      const newState = this.hass.states[entityId];
-
-      if (!newState || ["unavailable", "unknown"].includes(newState.state)) {
-        return;
-      }
-
-      if (!hasChanged && (!oldState || oldState.last_updated !== newState?.last_updated)) {
-        hasChanged = true;
-      }
-    }
-
-    if (!hasChanged) { return; }
     clearTimeout(this._debounceTimer);
-
     this._debounceTimer = setTimeout(() => {
       this._fetchItems();
     }, 500);
@@ -226,13 +229,13 @@ class TaskListCard extends HAControlBase {
 
   /**
    * Helper parsing entities from configured target entity or custom entities array.
+   * Returns the memoized entity list cached in setConfig to avoid rebuilding on every call.
    * 
    * @private
    * @returns {Array<string>} List of todo list entity IDs
    */
   _getEntities() {
-    return (this.config.entities || (this.config.entity ? [this.config.entity] : []))
-      .map(e => (typeof e === 'object' ? e.entity : e));
+    return this._entities || [];
   }
 
   /**
@@ -245,50 +248,62 @@ class TaskListCard extends HAControlBase {
   async _fetchItems() {
     if (!this.hass) return;
 
-    const maxDays = this.config.max_days !== undefined && this.config.max_days !== null && this.config.max_days !== '' ? parseInt(this.config.max_days) : null;
-
-    const entities = this.config.entities || (this.config.entity ? [this.config.entity] : []);
-    const dataManager = new TaskDataManager(this.hass);
-    let allItems = await dataManager.fetchTasks(entities);
-
-    if (maxDays !== null) {
-      const cutoff = new Date();
-      cutoff.setDate(cutoff.getDate() + maxDays);
-      cutoff.setHours(23, 59, 59, 999);
-
-      allItems = allItems.filter(item => {
-        if (maxDays !== null && item.due) return new Date(item.due) <= cutoff;
-        return true;
-      });
+    if (!this._processing) {
+      this._processing = 'loading';
     }
 
-    const taskObjects = allItems.map(item => new Task(item, this.config));
+    try {
+      const maxDays = this.config.max_days !== undefined && this.config.max_days !== null && this.config.max_days !== '' ? parseInt(this.config.max_days) : null;
 
-    taskObjects.sort((a, b) => {
-      if (a.due === b.due) return 0;
-      if (!a.due) return -1;
-      if (!b.due) return 1;
-      return a.due < b.due ? -1 : 1;
-    });
+      const entities = this.config.entities || (this.config.entity ? [this.config.entity] : []);
+      const dataManager = new TaskDataManager(this.hass);
+      let allItems = await dataManager.fetchTasks(entities);
 
-    const groups = [];
+      if (maxDays !== null) {
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() + maxDays);
+        cutoff.setHours(23, 59, 59, 999);
 
-    if (this.config.merge_tasks_same_day) {
-      taskObjects.forEach(task => {
-        const taskDate = task.due ? (task.due.length > 10 ? task.due.substring(0, 10) : task.due) : 'no-date';
-        if (groups.length > 0 && groups[groups.length - 1].date === taskDate) {
-          groups[groups.length - 1].tasks.push(task);
-        } else {
+        allItems = allItems.filter(item => {
+          if (maxDays !== null && item.due) return new Date(item.due) <= cutoff;
+          return true;
+        });
+      }
+
+      const taskObjects = allItems.map(item => new Task(item, this.config));
+
+      taskObjects.sort((a, b) => {
+        if (a.due === b.due) return 0;
+        if (!a.due) return -1;
+        if (!b.due) return 1;
+        return a.due < b.due ? -1 : 1;
+      });
+
+      const groups = [];
+
+      if (this.config.merge_tasks_same_day) {
+        taskObjects.forEach(task => {
+          const taskDate = task.due ? (task.due.length > 10 ? task.due.substring(0, 10) : task.due) : 'no-date';
+          if (groups.length > 0 && groups[groups.length - 1].date === taskDate) {
+            groups[groups.length - 1].tasks.push(task);
+          } else {
+            groups.push(new Day(taskDate, [task]));
+          }
+        });
+      } else {
+        taskObjects.forEach(task => {
+          const taskDate = task.due ? (task.due.length > 10 ? task.due.substring(0, 10) : task.due) : 'no-date';
           groups.push(new Day(taskDate, [task]));
-        }
-      });
-    } else {
-      taskObjects.forEach(task => {
-        const taskDate = task.due ? (task.due.length > 10 ? task.due.substring(0, 10) : task.due) : 'no-date';
-        groups.push(new Day(taskDate, [task]));
-      });
+        });
+      }
+      this._groups = groups;
+    } catch (e) {
+      console.error("Error fetching tasks:", e);
+    } finally {
+      if (this._processing === 'loading') {
+        this._processing = null;
+      }
     }
-    this._groups = groups;
   }
 
   /**
@@ -346,6 +361,7 @@ class TaskListCard extends HAControlBase {
 
     let lastDate = null;
     const groups = this._groups || [];
+    const isLoading = !!this._processing;
 
     return html`
       ${this.renderStyle('task-list-card.css')}
@@ -361,27 +377,28 @@ class TaskListCard extends HAControlBase {
         <div class="task-list-wrapper">
           <div class="task-list">
             ${groups.map((group) => {
-        if (!group.isVisible) return html``;
-        const taskDate = group.date;
-        const daySeparator = this._shouldShowSeparator(lastDate, taskDate)
-          ? html`<div class="day-separator" style="border-top-color: ${this.config.day_separator_color};"></div>`
-          : html``;
-        lastDate = taskDate;
+      if (!group.isVisible) return html``;
+      const taskDate = group.date;
+      const daySeparator = this._shouldShowSeparator(lastDate, taskDate)
+        ? html`<div class="day-separator" style="border-top-color: ${this.config.day_separator_color};"></div>`
+        : html``;
+      lastDate = taskDate;
 
-        return html`
+      return html`
                 ${daySeparator}
                 <task-list-card-row
                   .hass=${this.hass}
                   .config=${this.config}
                   .day=${group}
-                  .readonly=${!!this._processing}
+                  .readonly=${isLoading}
                   @toggle-task=${(e) => this._toggleTask(e.detail.task)}
+                  @hold-task=${(e) => this._handleHoldTask(e.detail.task)}
                 ></task-list-card-row>
               `;
-      })}
-            ${groups.length === 0 ? html`<div class="task-row">${this._localize('no_tasks')}</div>` : ''}
+    })}
+            ${(!isLoading && groups.length === 0) ? html`<div class="task-row">${this._localize('no_tasks')}</div>` : ''}
           </div>
-          ${this._processing === 'refresh' ? html`
+          ${isLoading ? html`
             <div class="loading-overlay">
               <ha-icon icon="mdi:loading" class="spinning"></ha-icon>
             </div>
@@ -390,7 +407,7 @@ class TaskListCard extends HAControlBase {
       </ha-card>
           ${this.config.show_delete_completed_button ? html`
           <ha-card>
-            <div class="tile-button" @click="${() => this._deleteCompletedTasks()}">
+            <div class="tile-button ${isLoading ? 'disabled' : ''}" @click="${() => this._deleteCompletedTasks()}">
               <div class="tile-icon-container">
                 <ha-icon icon="${this._processing === 'delete' ? 'mdi:refresh' : 'mdi:delete-sweep'}" class="${this._processing === 'delete' ? 'spinning' : ''}"></ha-icon>
               </div>
@@ -403,7 +420,7 @@ class TaskListCard extends HAControlBase {
           ` : ''}
           ${this.config.show_refresh_button ? html`
           <ha-card>
-            <div class="tile-button" @click="${() => this.updateTodos()}">
+            <div class="tile-button ${isLoading ? 'disabled' : ''}" @click="${() => this.updateTodos()}">
               <div class="tile-icon-container">
                 <ha-icon icon="mdi:refresh" class="${this._processing === 'refresh' ? 'spinning' : ''}"></ha-icon>
               </div>
@@ -414,6 +431,27 @@ class TaskListCard extends HAControlBase {
             </div>
           </ha-card>
           ` : ''}
+      ${this._fallbackPopupTask ? html`
+        <div class="popup-scrim" @click="${() => { this._fallbackPopupTask = null; this.requestUpdate(); }}"></div>
+        <div class="popup-window-container">
+          <div class="popup-card-wrapper">
+            <div class="popup-header">
+              <h3>${this._localize('delay_task') || "Delay Task"}</h3>
+            </div>
+            <div class="popup-body">
+              <task-delay-card
+                .hass=${this.hass}
+                .config=${{
+                  type: "custom:task-delay-card",
+                  task: this._fallbackPopupTask
+                }}
+                @close-popup=${() => { this._fallbackPopupTask = null; this._fetchItems(); this.requestUpdate(); }}
+              ></task-delay-card>
+            </div>
+            <button class="popup-close-btn" @click="${() => { this._fallbackPopupTask = null; this.requestUpdate(); }}">×</button>
+          </div>
+        </div>
+      ` : html``}
     `;
   }
 
@@ -436,9 +474,14 @@ class TaskListCard extends HAControlBase {
     }
 
     try {
-      await this.hass.callService("homeassistant", "reload_config_entry", {
-        entity_id: entityIds
-      });
+      try {
+        await this.hass.callService("homeassistant", "reload_config_entry", {
+          entity_id: entityIds
+        });
+      } catch (e) {
+        console.warn("Could not reload config entry for todo entities:", e);
+      }
+      await this._fetchItems();
     } catch (e) {
       console.error("Error updating todo entities", e);
     } finally {
@@ -470,9 +513,14 @@ class TaskListCard extends HAControlBase {
       await this.hass.callService("todo", "remove_completed_items", {
         entity_id: entityIds
       });
-      await this.hass.callService("homeassistant", "reload_config_entry", {
-        entity_id: entityIds
-      });
+      try {
+        await this.hass.callService("homeassistant", "reload_config_entry", {
+          entity_id: entityIds
+        });
+      } catch (e) {
+        console.warn("Could not reload config entry after removing completed items:", e);
+      }
+      await this._fetchItems();
     } catch (e) {
       console.error("Error deleting completed tasks", e);
     } finally {
@@ -522,15 +570,73 @@ class TaskListCard extends HAControlBase {
         item: task.uid,
         status: newStatus
       });
+      await this._fetchItems();
+      this.requestUpdate();
     } catch (e) {
       console.error("Error updating task status", e);
       task.status = oldStatus;
       this.requestUpdate();
     }
   }
+
+  /**
+   * Handles long-press/hold interaction on a task.
+   * If hold_action is 'delay' (default), dispatches custom DOM event for FitGridLayout popup
+   * and falls back to rendering an inline modal dialog.
+   * 
+   * @param {Task} task - The task data transfer object being held
+   * @private
+   */
+  _handleHoldTask(task) {
+    if (this._processing) return;
+    const holdAction = this.config.hold_action || 'delay';
+    if (holdAction === 'none') return;
+    if (holdAction === 'toggle') {
+      this._toggleTask(task);
+      return;
+    }
+
+    const taskPayload = {
+      uid: task.uid,
+      summary: task.summary,
+      description: task.description,
+      status: task.status,
+      due: task.due,
+      entity_id: task.entity_id
+    };
+
+    // 1. Dispatch standard ll-custom event so FitGridLayout can display its full-screen popup
+    const heading = `${this._localize('delay_task') || 'Delay Task'}: ${task.summary || ''}`;
+    this.dispatchEvent(new CustomEvent("ll-custom", {
+      bubbles: true,
+      composed: true,
+      detail: {
+        group_popup: {
+          heading: heading,
+          body: {
+            type: "custom:task-delay-card",
+            task: taskPayload
+          }
+        }
+      }
+    }));
+
+    // 2. Check if running inside FitGridLayout
+    const rootHost = this.getRootNode() && this.getRootNode().host;
+    const hasFitGrid = (rootHost && rootHost.tagName && rootHost.tagName.toLowerCase() === 'fit-grid-layout') ||
+                       !!this.closest?.('fit-grid-layout');
+
+    // If not inside FitGridLayout, display inline modal fallback
+    if (!hasFitGrid) {
+      this._fallbackPopupTask = taskPayload;
+      this.requestUpdate();
+    }
+  }
 }
 
-customElements.define("task-list-card", TaskListCard);
+if (!customElements.get("task-list-card")) {
+  customElements.define("task-list-card", TaskListCard);
+}
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "task-list-card",

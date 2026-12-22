@@ -43,10 +43,6 @@
   padding-top: 16px;
 }
 
-.editor-actions ha-button.warning {
-  --mdc-theme-primary: var(--error-color);
-}
-
 /* Rooms custom editor layout */
 .rooms-editor-container {
   display: flex;
@@ -136,8 +132,4 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 12px;
-}
-
-.danger-button {
-  --mdc-theme-primary: var(--error-color);
 }

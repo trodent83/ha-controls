@@ -1,10 +1,10 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.20';
 
 /**
  * FitGridLayoutEditor
@@ -27,7 +27,7 @@ class FitGridLayoutEditor extends HAControlBase {
     this._activeTab = 'layout';
   }
 
-  get translationPath() { return null; }
+  get translationPath() { return "/local/ha-controls/fit-grid-layout/translations"; }
   get translationVersion() { return VERSION; }
 
   setConfig(config) {
@@ -164,6 +164,7 @@ class FitGridLayoutEditor extends HAControlBase {
       cleaned.cards = this._config.cards;
     }
 
+    this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
     this._fireConfigChanged();
   }
@@ -236,10 +237,10 @@ class FitGridLayoutEditor extends HAControlBase {
             .schema=${this._layoutSchema()}
             .computeLabel=${(s) => s.label || s.name}
             @value-changed=${(e) => {
-              e.stopPropagation();
-              this._config = { ...this._config, layout: e.detail.value };
-              this._fireConfigChanged();
-            }}
+          e.stopPropagation();
+          this._config = { ...this._config, layout: e.detail.value };
+          this._fireConfigChanged();
+        }}
           ></ha-form>
         ` : html``}
 
@@ -250,10 +251,10 @@ class FitGridLayoutEditor extends HAControlBase {
             .schema=${this._backgroundSchema()}
             .computeLabel=${(s) => s.label || s.name}
             @value-changed=${(e) => {
-              e.stopPropagation();
-              this._config = { ...this._config, background: e.detail.value };
-              this._fireConfigChanged();
-            }}
+          e.stopPropagation();
+          this._config = { ...this._config, background: e.detail.value };
+          this._fireConfigChanged();
+        }}
           ></ha-form>
         ` : html``}
 
@@ -264,20 +265,20 @@ class FitGridLayoutEditor extends HAControlBase {
             .schema=${this._popupsSchema()}
             .computeLabel=${(s) => s.label || s.name}
             @value-changed=${(e) => {
-              e.stopPropagation();
-              this._config = { ...this._config, popups: e.detail.value.popups };
-              this._fireConfigChanged();
-            }}
+          e.stopPropagation();
+          this._config = { ...this._config, popups: e.detail.value.popups };
+          this._fireConfigChanged();
+        }}
           ></ha-form>
         ` : html``}
       </div>
 
       <div class="editor-actions">
-        <ha-button @click=${this._cleanConfig} outlined>
+        <ha-button @click=${this._cleanConfig} appearance="outlined">
           <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
           Clean
         </ha-button>
-        <ha-button @click=${this._resetConfig} outlined class="warning">
+        <ha-button @click=${this._resetConfig} appearance="outlined" variant="danger">
           <ha-icon icon="mdi:restore" slot="icon"></ha-icon>
           Reset
         </ha-button>
@@ -286,4 +287,6 @@ class FitGridLayoutEditor extends HAControlBase {
   }
 }
 
-customElements.define("fit-grid-layout-editor", FitGridLayoutEditor);
+if (!customElements.get("fit-grid-layout-editor")) {
+  customElements.define("fit-grid-layout-editor", FitGridLayoutEditor);
+}

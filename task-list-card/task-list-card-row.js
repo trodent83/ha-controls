@@ -1,10 +1,10 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
 
 /**
  * TaskListCardRow
@@ -146,6 +146,16 @@ class TaskListCardRow extends HAControlBase {
   }
 
   /**
+   * Dispatches custom 'hold-task' event to parent card container.
+   * 
+   * @param {Task} task - Task held
+   * @private
+   */
+  _holdTask(task) {
+    this.dispatchEvent(new CustomEvent('hold-task', { detail: { task } }));
+  }
+
+  /**
    * Renders the custom card row HTML template.
    * 
    * @protected
@@ -193,17 +203,18 @@ class TaskListCardRow extends HAControlBase {
         ` : html`<div class="task-date empty" style="border-right-color: ${separatorColor};"></div>`) : ''}
         <div class="task-content">
           ${tasks.map((t, index) => {
-            return html`
+      return html`
                 <task-list-card-item
                   .hass=${this.hass}
                   .config=${this.config}
                   .task=${t}
                   .hasSeparator=${hasNextVisibleArray[index]}
                   .readonly=${this.readonly}
-                  @toggle-task=${(e) => this._toggleTask(e.detail.task)}
+                  @toggle-task=${(e) => { e.stopPropagation(); this._toggleTask(e.detail.task); }}
+                  @hold-task=${(e) => { e.stopPropagation(); this._holdTask(e.detail.task); }}
                 ></task-list-card-item>
               `;
-          })}
+    })}
         </div>
         ${this.config.show_due_in_days && dueInDaysText ? html`
             <div class="task-due-in ${this.config.due_in_days_separator_color ? 'separator' : ''}" style="${this.config.due_in_days_separator_color ? `border-left-color: ${this.config.due_in_days_separator_color};` : ''}">
@@ -214,4 +225,6 @@ class TaskListCardRow extends HAControlBase {
     `;
   }
 }
-customElements.define("task-list-card-row", TaskListCardRow);
+if (!customElements.get("task-list-card-row")) {
+  customElements.define("task-list-card-row", TaskListCardRow);
+}

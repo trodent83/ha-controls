@@ -14,6 +14,15 @@
   padding: 8px;
 }
 
+calendar-list-card-row {
+  display: block;
+  border-bottom: 1px solid var(--divider-color, rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.08));
+}
+
+calendar-list-card-row:last-child {
+  border-bottom: none;
+}
+
 .empty-text {
   padding: 16px;
   text-align: center;
@@ -118,8 +127,8 @@
   right: 0 !important;
   bottom: 0 !important;
   background-color: rgba(var(--rgb-card-background-color, 255, 255, 255), 0.5) !important;
-  backdrop-filter: blur(4px) !important;
-  -webkit-backdrop-filter: blur(4px) !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -137,16 +146,18 @@
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
+  width: var(--fit-popup-overlay-width, 100vw) !important;
+  height: var(--fit-popup-overlay-height, 100vh) !important;
   background-color: rgba(0, 0, 0, 0.45) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
   z-index: 10000 !important;
   animation: fadeIn 0.25s ease-out forwards;
+  transform: scale(var(--fit-layout-scale, 1)) !important;
+  transform-origin: top left !important;
 }
 
 /* Dialog Card container matching Lovelace themes */
@@ -161,6 +172,7 @@
   overflow-y: auto !important;
   display: flex !important;
   flex-direction: column !important;
+  transform-origin: center !important;
   animation: scaleUp 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   box-sizing: border-box !important;
 }

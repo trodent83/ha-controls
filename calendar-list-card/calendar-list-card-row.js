@@ -1,4 +1,5 @@
-﻿import { HAControlBase, html } from "../ha-control-base.js?v=0.6.8";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
@@ -96,7 +97,7 @@ class CalendarListCardRow extends HAControlBase {
 
     const diffDays = this.diffDays;
     const colors = this.config.due_date_colors;
-    
+
     if (colors && colors.length) {
       const sortedColors = [...colors].sort((a, b) => a.days - b.days);
       const match = sortedColors.find(rule => {
@@ -164,7 +165,7 @@ class CalendarListCardRow extends HAControlBase {
 
     return html`
       <div class="event-row ${showColorBadges ? 'has-badge' : ''}" style="${badgeColorStyle}" @click="${this._rowClicked}">
-        ${this.config.show_due_date !== false ? (dateParts ? html`
+        ${(this.config.show_due_date !== false && this.config.show_due_date !== 'false') ? (dateParts ? html`
             <div class="event-date" style="${dateStyle}">
                 <div class="weekday">${dateParts.weekday}</div>
                 <div class="day">${dateParts.day}</div>
@@ -175,18 +176,18 @@ class CalendarListCardRow extends HAControlBase {
         <div class="event-content">
           <span class="event-name">${this.event.summary}</span>
           ${this.config.show_description && this.event.originEvent.description ? html`
-            <span class="event-description">${this.event.originEvent.description}</span>
+            <span class="event-description">${parseHtml(this.event.originEvent.description)}</span>
           ` : ''}
           ${this.config.show_source ? (() => {
-            const entity = stateObj;
-            if (!entity) return '';
-            const style = this.config.source_color ? `--source-color: ${this.config.source_color}` : '';
-            return html`
+        const entity = stateObj;
+        if (!entity) return '';
+        const style = this.config.source_color ? `--source-color: ${this.config.source_color}` : '';
+        return html`
               <div class="event-source" style=${style}>
                 <ha-icon icon="${entity.attributes.icon || 'mdi:calendar'}"></ha-icon>
-                <span>${entity.attributes.friendly_name || this.event.entity_id}</span>
+                <span>${this._getEntityName(entity, this.event.entity_id)}</span>
               </div>`;
-          })() : ''}
+      })() : ''}
           
           ${this.config.features && this.config.features.length > 0 ? html`
             <div class="event-features">

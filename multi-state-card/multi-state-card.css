@@ -5,7 +5,8 @@
 
 /* Main card outer wrapper */
 ha-card {
-  border-radius: var(--ha-card-border-radius, 12px);
+  border-radius: var(--ha-card-border-radius, 18px);
+  border: var(--ha-card-border, 1px solid rgba(255, 255, 255, 0.08));
   overflow: hidden;
   padding: 0px !important;
   display: flex;
@@ -23,7 +24,8 @@ ha-card {
   justify-content: center;
   cursor: pointer;
   padding: 8px 4px;
-  transition: background 0.2s ease;
+  transition: transform 0.12s cubic-bezier(0.4, 0, 0.2, 1), background 0.15s ease;
+  will-change: transform;
   -webkit-tap-highlight-color: transparent; /* Cleaner mobile tap response */
   min-width: 60px;
 }
@@ -31,8 +33,19 @@ ha-card {
 
 /* Active click states overlay */
 .btn:active {
-  background: rgba(var(--rgb-primary-text-color), 0.1);
-  border-radius: 4px;
+  transform: scale(0.96);
+  background: rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.12);
+  border-radius: 8px;
+}
+
+/* Non-actionable / read-only tile styling */
+.btn.is-readonly {
+  cursor: default;
+}
+
+.btn.is-readonly:active {
+  transform: none;
+  background: transparent;
 }
 
 /* Grayed out locked state styling */
@@ -101,7 +114,7 @@ ha-icon {
    GPU OPTIMIZED ANIMATIONS
    will-change properties prevent layout shifts and utilize GPU layers.
    ========================================================================== */
-.bounce, .rotating, .pulse, .shake, .float, .spin-slow {
+.bounce, .rotating, .pulse, .shake, .float, .spin-slow, .vibrate, .rumble, .wobble, .tumble {
   will-change: transform;
 }
 
@@ -113,11 +126,28 @@ ha-icon {
 .shake     { animation: shake 0.4s linear infinite; }
 .float     { animation: float 3s ease-in-out infinite; }
 .spin-slow { animation: rotating 8s linear infinite; }
+.vibrate, .rumble { animation: rumble 0.35s linear infinite; }
+.wobble, .tumble  { animation: wobble 2s ease-in-out infinite; }
 
 /* Rotation keyframes definition */
 @keyframes rotating { 
   from { transform: rotate(0deg) translateZ(0); } 
   to { transform: rotate(360deg) translateZ(0); } 
+}
+
+@keyframes rumble {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  20% { transform: translate(-1px, 0.5px) rotate(-0.5deg); }
+  40% { transform: translate(1px, -0.5px) rotate(0.5deg); }
+  60% { transform: translate(-0.5px, -1px) rotate(0deg); }
+  80% { transform: translate(0.5px, 1px) rotate(-0.5deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+@keyframes wobble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-4deg); }
+  75% { transform: rotate(4deg); }
 }
 
 /* Inner elements container wrapper */
