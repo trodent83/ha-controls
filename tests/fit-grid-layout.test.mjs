@@ -75,7 +75,7 @@ function installMockBrowser() {
 }
 
 installMockBrowser();
-const { FitGridLayout } = await import("../fit-grid-layout/fit-grid-layout.js");
+const { FitGridLayout, FitStackCard, evaluateLovelaceVisibility } = await import("../fit-grid-layout/fit-grid-layout.js");
 
 function createMockContainer({ scrollWidth, scrollHeight, childBottom = 0 }) {
   let widthSetCount = 0;
@@ -268,5 +268,103 @@ describe("FitGridLayout Zero-Scroll & Lifecycle Regression Suite", () => {
     assert.match(json, /grid-area-stack/);
     assert.match(json, /is-grow/);
     assert.match(json, /flex: 1 1 0%/);
+  });
+
+  it("FitStackCard evaluates Home Assistant visibility conditions (state, state_not, numeric_state, and/or) and dispatches card-resized on toggle", async () => {
+    const stack = new FitStackCard();
+    let resizeEvents = 0;
+    stack.dispatchEvent = (ev) => {
+      if (ev.type === "card-resized") resizeEvents++;
+      return true;
+    };
+    globalThis.window.loadCardHelpers = async () => ({
+      createCardElement: (c) => ({ id: c.id, config: c })
+    });
+
+    await stack.setConfig({
+      cards: [
+        { id: "map", type: "custom:floorplan-svg-card" },
+        {
+          id: "progress",
+          type: "custom:multi-property-card",
+          visibility: [{
+            condition: "or",
+            conditions: [
+              { condition: "state", entity: "binary_sensor.eg_cleaning_robot_eg_robot_cleaning", state: "on" },
+              { condition: "state", entity: "sensor.eg_cleaning_robot_state", state: "drying" },
+              { condition: "numeric_state", entity: "sensor.eg_cleaning_robot_drying_progress", above: 0 }
+            ]
+          }]
+        },
+        {
+          id: "active_controls",
+          type: "custom:multi-state-card",
+          visibility: [{ condition: "state", entity: "binary_sensor.eg_cleaning_robot_eg_robot_cleaning", state: "on" }]
+        },
+        {
+          id: "idle_modes",
+          type: "custom:universal-select-card",
+          visibility: [{
+            condition: "and",
+            conditions: [
+              { condition: "state", entity: "binary_sensor.eg_cleaning_robot_eg_robot_cleaning", state_not: "on" },
+              { condition: "state", entity: "sensor.eg_cleaning_robot_state", state_not: "drying" }
+            ]
+          }]
+        },
+        {
+          id: "idle_actions",
+          type: "custom:multi-state-card",
+          visibility: [{ condition: "state", entity: "binary_sensor.eg_cleaning_robot_eg_robot_cleaning", state_not: "on" }]
+        },
+        {
+          id: "skipped",
+          type: "custom:multi-property-card",
+          visibility: [
+            { condition: "state", entity: "input_text.eg_last_skipped_rooms", state_not: "" },
+            { condition: "state", entity: "input_text.eg_last_skipped_rooms", state_not: "unknown" },
+            { condition: "state", entity: "input_text.eg_last_skipped_rooms", state_not: "unavailable" }
+          ]
+        }
+      ]
+    });
+
+    // 1. Docked & no skipped rooms -> ONLY map, idle_modes, idle_actions visible (NO Pause/Abort, NO Skipped Rooms!)
+    stack.hass = {
+      states: {
+        "binary_sensor.eg_cleaning_robot_eg_robot_cleaning": { state: "off" },
+        "sensor.eg_cleaning_robot_state": { state: "charging_completed" },
+        "sensor.eg_cleaning_robot_drying_progress": { state: "unavailable" },
+        "input_text.eg_last_skipped_rooms": { state: "" }
+      }
+    };
+    stack.updated(new Map([["hass", null]]));
+    const dockedJson = JSON.stringify(stack.render());
+    assert.match(dockedJson, /"id":"map"/);
+    assert.match(dockedJson, /"id":"idle_modes"/);
+    assert.match(dockedJson, /"id":"idle_actions"/);
+    assert.doesNotMatch(dockedJson, /"id":"active_controls"/);
+    assert.doesNotMatch(dockedJson, /"id":"progress"/);
+    assert.doesNotMatch(dockedJson, /"id":"skipped"/);
+
+    // 2. Cleaning -> ONLY map, progress, active_controls visible, and card-resized fires!
+    const prevHass = stack.hass;
+    stack.hass = {
+      states: {
+        "binary_sensor.eg_cleaning_robot_eg_robot_cleaning": { state: "on" },
+        "sensor.eg_cleaning_robot_state": { state: "sweeping" },
+        "sensor.eg_cleaning_robot_drying_progress": { state: "0" },
+        "input_text.eg_last_skipped_rooms": { state: "Office" }
+      }
+    };
+    stack.updated(new Map([["hass", prevHass]]));
+    assert.equal(resizeEvents, 1);
+    const cleaningJson = JSON.stringify(stack.render());
+    assert.match(cleaningJson, /"id":"active_controls"/);
+    assert.match(cleaningJson, /"id":"progress"/);
+    assert.match(cleaningJson, /"id":"skipped"/);
+    assert.doesNotMatch(cleaningJson, /"id":"idle_modes"/);
+    assert.doesNotMatch(cleaningJson, /"id":"idle_actions"/);
+    assert.equal(evaluateLovelaceVisibility([{ condition: "numeric_state", entity: "x", above: 0 }], { states: { x: { state: "15" } } }), true);
   });
 });

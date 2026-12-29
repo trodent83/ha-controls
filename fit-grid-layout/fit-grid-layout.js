@@ -1,6 +1,64 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.26';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.27';
+
+/**
+ * Evaluates standard Home Assistant Lovelace `visibility:` condition arrays against `hass`.
+ * Implicitly ANDs top-level conditions, matching Home Assistant's `<hui-card>` behavior.
+ */
+export function evaluateLovelaceVisibility(visibility, hass) {
+  if (!Array.isArray(visibility) || visibility.length === 0) return true;
+  if (!hass || !hass.states) return true;
+
+  const evalCond = (cond) => {
+    if (!cond || typeof cond !== "object") return true;
+    const type = cond.condition;
+    if (type === "state") {
+      const stateObj = hass.states[cond.entity];
+      const current = stateObj ? String(stateObj.state) : "unavailable";
+      if (cond.state !== undefined) {
+        const allowed = Array.isArray(cond.state) ? cond.state.map(String) : [String(cond.state)];
+        if (!allowed.includes(current)) return false;
+      }
+      if (cond.state_not !== undefined) {
+        const forbidden = Array.isArray(cond.state_not) ? cond.state_not.map(String) : [String(cond.state_not)];
+        if (forbidden.includes(current)) return false;
+      }
+      return true;
+    }
+    if (type === "numeric_state") {
+      const stateObj = hass.states[cond.entity];
+      if (!stateObj) return false;
+      const raw = cond.attribute ? stateObj.attributes?.[cond.attribute] : stateObj.state;
+      if (raw === undefined || raw === null || raw === "" || raw === "unavailable" || raw === "unknown") return false;
+      const num = Number(raw);
+      if (!Number.isFinite(num)) return false;
+      if (cond.above !== undefined && !(num > Number(cond.above))) return false;
+      if (cond.below !== undefined && !(num < Number(cond.below))) return false;
+      return true;
+    }
+    if (type === "and") {
+      return Array.isArray(cond.conditions) ? cond.conditions.every(evalCond) : true;
+    }
+    if (type === "or") {
+      return Array.isArray(cond.conditions) ? cond.conditions.some(evalCond) : false;
+    }
+    if (type === "not") {
+      return Array.isArray(cond.conditions) ? !cond.conditions.some(evalCond) : true;
+    }
+    if (type === "screen") {
+      if (!cond.media_query || typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
+      return Boolean(window.matchMedia(cond.media_query)?.matches);
+    }
+    if (type === "user") {
+      if (!Array.isArray(cond.users) || !hass.user?.id) return true;
+      return cond.users.includes(hass.user.id);
+    }
+    return true;
+  };
+
+  return visibility.every(evalCond);
+}
 
 /**
  * FitGridLayout
@@ -784,9 +842,17 @@ export class FitGridLayout extends HAControlBase {
           `;
     };
 
-    const cardList = this.cards || [];
+    const rawCardList = this.cards || [];
+    const visibleEntries = [];
+    rawCardList.forEach((card, index) => {
+      if (!card || card.hidden === true) return;
+      const cardCfg = card.config || card._config || this.config?.cards?.[index];
+      if (cardCfg?.visibility && !evaluateLovelaceVisibility(cardCfg.visibility, this.hass)) return;
+      visibleEntries.push({ card, index });
+    });
+
     const areaBuckets = new Map();
-    cardList.forEach((card, index) => {
+    visibleEntries.forEach(({ card, index }) => {
       const vl = this._getViewLayout(card, index);
       const area = vl['grid-area'] || vl.grid_area || vl.gridArea || '';
       if (area) {
@@ -796,7 +862,7 @@ export class FitGridLayout extends HAControlBase {
     });
     const renderedAreas = new Set();
     const gridChildren = [];
-    cardList.forEach((card, index) => {
+    visibleEntries.forEach(({ card, index }) => {
       const vl = this._getViewLayout(card, index);
       const area = vl['grid-area'] || vl.grid_area || vl.gridArea || '';
       if (area && (areaBuckets.get(area)?.length || 0) > 1) {
@@ -849,7 +915,7 @@ if (!customElements.get("fit-grid-layout")) {
  * with `grow: true` expand vertically and `align_bottom: true` / `compact: true`
  * anchor cleanly to the bottom of a panel (unlike HA's CSS-grid hui-grid-card).
  */
-class FitStackCard extends HAControlBase {
+export class FitStackCard extends HAControlBase {
   static get properties() {
     return {
       ...super.properties,
@@ -864,6 +930,16 @@ class FitStackCard extends HAControlBase {
   constructor() {
     super();
     this._cards = [];
+    this._lastVisibleMask = "";
+  }
+
+  _isItemVisible(item) {
+    if (!item) return false;
+    if (item.el?.hidden === true) return false;
+    if (item.cfg?.visibility) {
+      return evaluateLovelaceVisibility(item.cfg.visibility, this.hass);
+    }
+    return true;
   }
 
   async setConfig(config) {
@@ -871,6 +947,7 @@ class FitStackCard extends HAControlBase {
       throw new Error("fit-stack-card requires a 'cards' array");
     }
     this.config = config;
+    this._lastVisibleMask = "";
     const helpers = (typeof window !== "undefined" && window.loadCardHelpers)
       ? await window.loadCardHelpers()
       : null;
@@ -892,10 +969,19 @@ class FitStackCard extends HAControlBase {
 
   updated(changedProps) {
     super.updated(changedProps);
-    if (changedProps.has("hass") && Array.isArray(this._cards)) {
-      for (const item of this._cards) {
-        if (item?.el) item.el.hass = this.hass;
+    if (Array.isArray(this._cards)) {
+      if (changedProps.has("hass") || changedProps.has("_cards")) {
+        for (const item of this._cards) {
+          if (item?.el && item.el.hass !== this.hass) {
+            item.el.hass = this.hass;
+          }
+        }
       }
+      const mask = this._cards.map((it) => (this._isItemVisible(it) ? "1" : "0")).join("");
+      if (this._lastVisibleMask !== "" && mask !== this._lastVisibleMask) {
+        this.dispatchEvent(new CustomEvent("card-resized", { bubbles: true, composed: true }));
+      }
+      this._lastVisibleMask = mask;
     }
   }
 
@@ -949,7 +1035,7 @@ class FitStackCard extends HAControlBase {
         }
       </style>
       <div class="fit-stack-root" style="--fit-stack-gap: ${gap};">
-        ${(this._cards || []).map(({ el, cfg }) => {
+        ${(this._cards || []).filter((item) => this._isItemVisible(item)).map(({ el, cfg }) => {
           const isGrow = cfg?.grow === true;
           const isBottom = cfg?.align_bottom === true || cfg?.compact === true;
           const isCenter = cfg?.align_center === true;

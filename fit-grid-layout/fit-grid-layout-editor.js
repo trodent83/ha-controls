@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.26';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.27';
 
 /**
  * FitGridLayoutEditor

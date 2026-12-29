@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.5';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.6';
 
 /**
  * NavigationBarCard
@@ -19,7 +19,8 @@ class NavigationBarCard extends HAControlThresholdBase {
     return {
       ...super.properties,
       config: {},
-      _filteredCounts: { type: Object }
+      _filteredCounts: { type: Object },
+      _currentPath: { type: String, state: true }
     };
   }
 
@@ -31,7 +32,25 @@ class NavigationBarCard extends HAControlThresholdBase {
     this._isUpdatingCounts = false;
     this._actionHoldTimer = null;
     this._actionHoldFired = false;
-    this._onLocationChanged = () => this.requestUpdate();
+    this._currentPath = typeof window !== "undefined" ? (window.location?.pathname || "") : "";
+    this._onLocationChanged = () => {
+      const nextPath = typeof window !== "undefined" ? (window.location?.pathname || "") : "";
+      if (nextPath !== this._currentPath) {
+        this._currentPath = nextPath;
+      }
+      this.requestUpdate();
+    };
+  }
+
+  shouldUpdate(changedProps) {
+    if (typeof window !== "undefined") {
+      const livePath = window.location?.pathname || "";
+      if (livePath !== this._currentPath) {
+        this._currentPath = livePath;
+        return true;
+      }
+    }
+    return super.shouldUpdate(changedProps);
   }
 
   connectedCallback() {
@@ -39,6 +58,11 @@ class NavigationBarCard extends HAControlThresholdBase {
     if (typeof window !== "undefined") {
       window.addEventListener("location-changed", this._onLocationChanged);
       window.addEventListener("popstate", this._onLocationChanged);
+      const livePath = window.location?.pathname || "";
+      if (livePath !== this._currentPath) {
+        this._currentPath = livePath;
+      }
+      this.requestUpdate();
     }
   }
 
@@ -473,7 +497,10 @@ class NavigationBarCard extends HAControlThresholdBase {
     const items = this.config.items || [];
     const actions = Array.isArray(this.config.actions) ? this.config.actions : [];
     const floorLinks = Array.isArray(this.config.floor_links) ? this.config.floor_links : [];
-    const currentPath = window.location.pathname;
+    const currentPath = (typeof window !== "undefined" && window.location?.pathname)
+      ? window.location.pathname
+      : (this._currentPath || "/");
+    this._currentPath = currentPath;
 
     return html`
       ${this.renderStyle('navigation-bar-card.css')}

@@ -1068,4 +1068,37 @@ describe("HA Controls Regression Suite", () => {
     assert.match(modalJson, /UG Hall CO/);
     assert.match(modalJson, /OG2 Stairs/);
   });
+
+  it("NavigationBarCard: re-syncs active tab on cached view connectedCallback and shouldUpdate after detached route changes", () => {
+    const NavCard = registry.get("navigation-bar-card");
+    globalThis.window.location.pathname = "/eg-dashboard/0";
+    const nav = new NavCard();
+    nav.hass = { language: "en", states: { "sensor.xsense_safety_issues": { state: "0", attributes: {} } } };
+    nav.setConfig({
+      items: [
+        { content: "Home", icon: "mdi:home", navigation_path: "/eg-dashboard/0" },
+        { content: "Safety", icon: "mdi:shield-home", navigation_path: "/eg-dashboard/xsense", entity: "sensor.xsense_safety_issues", alert_tab: true, thresholds: [{ value: 1, color: "#ef4444" }] }
+      ]
+    });
+
+    // Simulate navigating to Safety just before Home view is detached into hui-root cache
+    globalThis.window.location.pathname = "/eg-dashboard/xsense";
+    nav._onLocationChanged();
+    nav.render();
+    assert.equal(nav._currentPath, "/eg-dashboard/xsense");
+    nav.disconnectedCallback();
+
+    // While Home view is detached, user navigates back to /eg-dashboard/0 and Home view is re-attached
+    globalThis.window.location.pathname = "/eg-dashboard/0";
+    let updateRequested = false;
+    nav.requestUpdate = () => { updateRequested = true; };
+    nav.connectedCallback();
+    assert.equal(updateRequested, true);
+    assert.equal(nav._currentPath, "/eg-dashboard/0");
+
+    // Also verify shouldUpdate catches silent pathname changes even on unchanged watched entities
+    globalThis.window.location.pathname = "/eg-dashboard/xsense";
+    assert.equal(nav.shouldUpdate(new Map([["hass", nav.hass]])), true);
+    assert.equal(nav._currentPath, "/eg-dashboard/xsense");
+  });
 });
