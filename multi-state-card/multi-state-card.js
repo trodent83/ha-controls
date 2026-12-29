@@ -1,11 +1,11 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
-import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.46';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.47';
 
 /**
  * MultiStateCard
@@ -202,6 +202,12 @@ class MultiStateCard extends HAControlBase {
     if (!this.config?.entities || !this.hass) return this.renderError(this._localize('no_entities'));
 
     const isFlat = this.config.flat === true;
+    const isGrow = this.config.grow === true;
+    const isAlignBottom = this.config.align_bottom === true;
+    const rawMinH = this.config.tile_min_height;
+    const tileMinStyle = rawMinH !== undefined && rawMinH !== null && String(rawMinH).trim() !== ''
+      ? `min-height: ${isNaN(rawMinH) ? rawMinH : `${rawMinH}px`};`
+      : '';
     const cols = parseInt(this.config.columns, 10);
     const hasGridCols = Number.isFinite(cols) && cols >= 1;
     const layoutClass = hasGridCols ? 'layout-grid' : (this.config.layout === 'column' ? 'layout-column' : 'layout-row');
@@ -210,7 +216,7 @@ class MultiStateCard extends HAControlBase {
 
     return html`
       ${this.renderStyle('multi-state-card.css')}
-      <ha-card class="${isFlat ? 'is-flat' : ''}">
+      <ha-card class="${isFlat ? 'is-flat' : ''} ${isGrow ? 'is-grow' : ''} ${isAlignBottom ? 'is-align-bottom' : ''}">
         <div class="content-container ${layoutClass} ${isDividerMode ? 'is-divider-mode' : ''}" style="${gridStyle}">
       ${(this.config.entities || [])
         .map(entConf => {
@@ -273,16 +279,37 @@ class MultiStateCard extends HAControlBase {
             </div>`;
           }
 
+          const validDotRoles = new Set(['ok', 'sky', 'teal', 'amber', 'orange', 'purple', 'danger', 'off']);
+          let dotRole = '';
+          if (typeof entConf === 'object' && entConf) {
+            if (entConf.status_dot_expression) {
+              const evDot = String(this._evalExpression(entConf.status_dot_expression, stateObj) || '').toLowerCase().trim();
+              if (validDotRoles.has(evDot)) dotRole = evDot;
+            } else if (entConf.status_dot) {
+              const stDot = String(entConf.status_dot).toLowerCase().trim();
+              if (validDotRoles.has(stDot)) dotRole = stDot;
+            }
+          }
+
           return html`<div class="multi-state-entity">
             <div
               class="btn ${tileRole ? `t-${tileRole}` : ''} ${tileAnim} ${isHorizontal ? 'is-horizontal' : ''} ${applyUnavailableStyle ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
+              style="${tileMinStyle}"
               @click="${() => this._runAction(entConf, 'tap', isDisabled)}"
               @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold', isDisabled); }}"
             >
               ${cornerBadge ? html`<span class="corner-pill ${cornerBadge.color}">${cornerBadge.text}</span>` : ''}
               ${renderedFeatures ? html`
                 <div class="features-container">
-                  ${renderedFeatures}
+                  ${dotRole && Array.isArray(renderedFeatures) && renderedFeatures.length >= 2 && !isHorizontal
+                    ? html`
+                        ${renderedFeatures[0]}
+                        <div class="tile-label-row">
+                          <span class="tile-dot dot-${dotRole} ${dotRole === 'danger' || tileAnim ? 'anim-pulse' : ''}"></span>
+                          ${renderedFeatures.slice(1)}
+                        </div>
+                      `
+                    : renderedFeatures}
                 </div>
               ` : ''}
             </div>

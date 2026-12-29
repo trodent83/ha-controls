@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.25';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.26';
 
 /**
  * FitGridLayout
@@ -240,9 +240,10 @@ export class FitGridLayout extends HAControlBase {
     const hasHass = changedProperties.has("hass");
 
     if (hasCardsOrConfig || hasHass) {
-      if (this.config && this.config.layout && this.config.layout.height) {
-        this.style.height = this.config.layout.height;
-      } else {
+      const cfgH = String(this.config?.layout?.height || "");
+      if (cfgH && !cfgH.includes("100vh")) {
+        this.style.height = cfgH;
+      } else if (!cfgH) {
         this.style.height = "";
       }
 
@@ -455,13 +456,43 @@ export class FitGridLayout extends HAControlBase {
 
     const topOffset = rect.top > 0 ? rect.top : 0;
     const viewportRemaining = Math.max(100, window.innerHeight - topOffset);
+    const cfgHeight = String(this.config?.layout?.height || "");
+    const isDynamicViewportHeight = cfgHeight.includes("100vh");
+    if (isDynamicViewportHeight && window.innerHeight > 0) {
+      this.style.height = `${viewportRemaining}px`;
+    }
 
     // Available height capped strictly at viewport remaining space to guarantee zero vertical scrolling
-    const availableHeight = this.clientHeight > 0
-      ? Math.min(this.clientHeight, viewportRemaining)
-      : viewportRemaining;
+    const availableHeight = isDynamicViewportHeight
+      ? viewportRemaining
+      : (this.clientHeight > 0 ? Math.min(this.clientHeight, viewportRemaining) : viewportRemaining);
 
     if (availableWidth <= 0 || availableHeight <= 0) return;
+
+    // On narrow portrait smartphones (<= 680px wide), multi-column desktop/tablet views switch to 1-col scrollable mobile stack
+    const rawCols = String(this.config?.layout?.['grid-template-columns'] || '1fr').trim();
+    const isMultiColGrid = rawCols.split(/\s+/).length > 1;
+    const isNarrowPortrait = availableWidth <= 680 && availableHeight > availableWidth;
+    if (isMultiColGrid && isNarrowPortrait) {
+      if (container.classList) container.classList.add("is-mobile-stack");
+      container.style.transform = "none";
+      container.style.width = "100%";
+      container.style.height = "100%";
+      container.style.overflowX = "hidden";
+      container.style.overflowY = "auto";
+      this._lastWidth = availableWidth;
+      this._lastHeight = availableHeight;
+      this._lastScale = 1;
+      this._contentDirty = false;
+      this.style.setProperty('--fit-layout-scale', '1');
+      document.documentElement.style.setProperty('--fit-layout-scale', '1');
+      return;
+    }
+    if (!isNarrowPortrait && container.classList) {
+      container.classList.remove("is-mobile-stack");
+    }
+    container.style.overflowY = "";
+    container.style.overflowX = "";
 
     const viewportUnchanged =
       this._lastWidth !== null &&
@@ -501,13 +532,17 @@ export class FitGridLayout extends HAControlBase {
     let contentHeight = Math.max(container.scrollHeight, container.offsetHeight);
 
     const containerPaddingBottom = parseInt(getComputedStyle(container).paddingBottom) || 8;
+    const containerPaddingRight = parseInt(getComputedStyle(container).paddingRight) || 8;
     let maxChildBottom = 0;
+    let maxChildRight = 0;
     const wrappers = container.querySelectorAll(".grid-item-wrapper");
 
     wrappers.forEach((w) => {
-      const wTop = w.offsetTop;
+      const wTop = w.offsetTop || 0;
+      const wLeft = w.offsetLeft || 0;
       const isScrollable = Boolean(w.classList && w.classList.contains("is-scrollable"));
       let maxCardHeight = 0;
+      let maxCardWidth = Math.max(w.offsetWidth || 0, w.scrollWidth || 0);
 
       if (isScrollable) {
         maxCardHeight = w.offsetHeight || 0;
@@ -517,12 +552,20 @@ export class FitGridLayout extends HAControlBase {
         const card = w.firstElementChild;
         if (card) {
           const cHeight = Math.max(card.offsetHeight || 0, card.scrollHeight || 0);
+          const cWidth = Math.max(card.offsetWidth || 0, card.scrollWidth || 0);
           maxCardHeight = Math.max(maxCardHeight, cHeight);
+          maxCardWidth = Math.max(maxCardWidth, cWidth);
 
           if (card.shadowRoot) {
             Array.from(card.shadowRoot.children).forEach((sChild) => {
+              const pos = (typeof getComputedStyle === "function" && sChild.nodeType === 1)
+                ? getComputedStyle(sChild)?.position
+                : "";
+              if (pos === "fixed") return;
               const sHeight = Math.max(sChild.offsetHeight || 0, sChild.scrollHeight || 0);
+              const sWidth = Math.max(sChild.offsetWidth || 0, sChild.scrollWidth || 0);
               maxCardHeight = Math.max(maxCardHeight, sHeight);
+              maxCardWidth = Math.max(maxCardWidth, sWidth);
             });
           }
         }
@@ -532,10 +575,39 @@ export class FitGridLayout extends HAControlBase {
       if (itemBottom > maxChildBottom) {
         maxChildBottom = itemBottom;
       }
+      const itemRight = wLeft + maxCardWidth;
+      if (itemRight > maxChildRight) {
+        maxChildRight = itemRight;
+      }
     });
 
     if (maxChildBottom > 0) {
       contentHeight = Math.max(contentHeight, maxChildBottom + containerPaddingBottom);
+    }
+    if (maxChildRight > 0) {
+      contentWidth = Math.max(contentWidth, maxChildRight + containerPaddingRight);
+    }
+
+    // If a 1-column hub view (e.g. Tasks, Bus, Safety) stacks vertically > 1.12x screen height on a narrow portrait phone, switch to 1:1 mobile scroll
+    if (isNarrowPortrait && contentHeight > availableHeight * 1.12) {
+      if (container.classList) container.classList.add("is-mobile-stack");
+      container.style.transform = "none";
+      container.style.width = "100%";
+      container.style.height = "100%";
+      container.style.transition = originalTransition;
+      container.style.overflowX = "hidden";
+      container.style.overflowY = "auto";
+      this._lastWidth = availableWidth;
+      this._lastHeight = availableHeight;
+      this._lastContentWidth = contentWidth;
+      this._lastContentHeight = contentHeight;
+      this._lastScale = 1;
+      this._contentDirty = false;
+      this.style.setProperty('--fit-layout-scale', '1');
+      document.documentElement.style.setProperty('--fit-layout-scale', '1');
+      return;
+    } else if (isNarrowPortrait && container.classList) {
+      container.classList.remove("is-mobile-stack");
     }
 
     const contentUnchanged =
@@ -679,10 +751,7 @@ export class FitGridLayout extends HAControlBase {
       padding: ${layout.padding || '8px'};
     `;
 
-    return html`
-      ${this.renderStyle("fit-grid-layout.css")}
-      <div id="grid-container" class="${this._activePopup ? 'popup-active' : ''}" style="${gridStyle}">
-        ${(this.cards || []).map((card, index) => {
+    const renderItemWrapper = (card, index, inStack = false) => {
       const viewLayout = this._getViewLayout(card, index);
       const gridArea = viewLayout['grid-area'] || viewLayout.grid_area || viewLayout.gridArea || '';
       const placeSelf = viewLayout['place-self'] || viewLayout.place_self || viewLayout.placeSelf || '';
@@ -691,27 +760,63 @@ export class FitGridLayout extends HAControlBase {
       const isScrollable = viewLayout.scrollable === true;
       const maxHeight = viewLayout['max-height'] || viewLayout.max_height || viewLayout.maxHeight || '';
       const isPanel = viewLayout.panel === true;
+      const isGrow = viewLayout.grow === true;
       const rawAccent = String(viewLayout.accent || '').toLowerCase();
       const validAccents = new Set(['sky', 'teal', 'purple', 'ok', 'amber', 'orange', 'danger']);
       const accentClass = validAccents.has(rawAccent) ? `ss-accent-${rawAccent}` : '';
 
       const style = `
-            ${gridArea ? `grid-area: ${gridArea};` : ''}
-            ${placeSelf ? `place-self: ${placeSelf};` : ''}
-            ${alignSelf ? `align-self: ${alignSelf};` : ''}
-            ${justifySelf ? `justify-self: ${justifySelf};` : ''}
+            ${!inStack && gridArea ? `grid-area: ${gridArea};` : ''}
+            ${!inStack && placeSelf ? `place-self: ${placeSelf};` : ''}
+            ${!inStack && alignSelf ? `align-self: ${alignSelf};` : ''}
+            ${!inStack && justifySelf ? `justify-self: ${justifySelf};` : ''}
             ${maxHeight ? `max-height: ${maxHeight};` : ''}
             ${isScrollable ? 'overflow-y: auto; overflow-x: hidden; min-height: 0;' : ''}
             width: 100%;
-            height: 100%;
+            height: ${inStack ? 'auto' : '100%'};
+            ${inStack ? (isGrow ? 'flex: 1 1 0%; min-height: 0;' : 'flex: 0 0 auto;') : ''}
             box-sizing: border-box;
           `;
       return html`
-            <div class="grid-item-wrapper ${isScrollable ? 'is-scrollable' : ''} ${isPanel ? 'ss-panel' : ''} ${accentClass}" style="${style}">
+            <div class="grid-item-wrapper ${isScrollable ? 'is-scrollable' : ''} ${isPanel ? 'ss-panel' : ''} ${isGrow ? 'is-grow' : ''} ${accentClass}" style="${style}">
               ${card}
             </div>
           `;
-    })}
+    };
+
+    const cardList = this.cards || [];
+    const areaBuckets = new Map();
+    cardList.forEach((card, index) => {
+      const vl = this._getViewLayout(card, index);
+      const area = vl['grid-area'] || vl.grid_area || vl.gridArea || '';
+      if (area) {
+        if (!areaBuckets.has(area)) areaBuckets.set(area, []);
+        areaBuckets.get(area).push({ card, index });
+      }
+    });
+    const renderedAreas = new Set();
+    const gridChildren = [];
+    cardList.forEach((card, index) => {
+      const vl = this._getViewLayout(card, index);
+      const area = vl['grid-area'] || vl.grid_area || vl.gridArea || '';
+      if (area && (areaBuckets.get(area)?.length || 0) > 1) {
+        if (renderedAreas.has(area)) return;
+        renderedAreas.add(area);
+        const group = areaBuckets.get(area);
+        gridChildren.push(html`
+          <div class="grid-area-stack" style="grid-area: ${area};">
+            ${group.map(entry => renderItemWrapper(entry.card, entry.index, true))}
+          </div>
+        `);
+      } else {
+        gridChildren.push(renderItemWrapper(card, index, false));
+      }
+    });
+
+    return html`
+      ${this.renderStyle("fit-grid-layout.css")}
+      <div id="grid-container" class="${this._activePopup ? 'popup-active' : ''}" style="${gridStyle}">
+        ${gridChildren}
       </div>
 
       ${this._activePopup && this._popupEl ? html`
@@ -736,6 +841,131 @@ export class FitGridLayout extends HAControlBase {
 
 if (!customElements.get("fit-grid-layout")) {
   customElements.define("fit-grid-layout", FitGridLayout);
+}
+
+/**
+ * FitStackCard (custom:fit-stack-card)
+ * Full-height vertical flex stack container for Studio Slate panels so child cards
+ * with `grow: true` expand vertically and `align_bottom: true` / `compact: true`
+ * anchor cleanly to the bottom of a panel (unlike HA's CSS-grid hui-grid-card).
+ */
+class FitStackCard extends HAControlBase {
+  static get properties() {
+    return {
+      ...super.properties,
+      config: {},
+      _cards: { state: true }
+    };
+  }
+
+  get translationPath() { return "/local/ha-controls/fit-grid-layout/translations"; }
+  get translationVersion() { return VERSION; }
+
+  constructor() {
+    super();
+    this._cards = [];
+  }
+
+  async setConfig(config) {
+    if (!config || !Array.isArray(config.cards)) {
+      throw new Error("fit-stack-card requires a 'cards' array");
+    }
+    this.config = config;
+    const helpers = (typeof window !== "undefined" && window.loadCardHelpers)
+      ? await window.loadCardHelpers()
+      : null;
+    this._cards = config.cards.map((c) => {
+      let el;
+      if (helpers) {
+        el = helpers.createCardElement(c);
+      } else {
+        let tag = String(c.type || "div");
+        if (tag.startsWith("custom:")) tag = tag.slice(7);
+        else if (!tag.startsWith("hui-")) tag = `hui-${tag}-card`;
+        el = document.createElement(tag);
+        if (typeof el.setConfig === "function") el.setConfig(c);
+      }
+      if (this.hass) el.hass = this.hass;
+      return { el, cfg: c };
+    });
+  }
+
+  updated(changedProps) {
+    super.updated(changedProps);
+    if (changedProps.has("hass") && Array.isArray(this._cards)) {
+      for (const item of this._cards) {
+        if (item?.el) item.el.hass = this.hass;
+      }
+    }
+  }
+
+  render() {
+    const gap = this.config?.gap || "8px";
+    return html`
+      <style>
+        :host {
+          display: flex;
+          flex-direction: column;
+          flex: 1 1 auto;
+          width: 100%;
+          height: 100%;
+          min-width: 0;
+          min-height: 0;
+        }
+        .fit-stack-root {
+          display: flex;
+          flex-direction: column;
+          flex: 1 1 auto;
+          width: 100%;
+          height: 100%;
+          min-width: 0;
+          min-height: 0;
+          gap: var(--fit-stack-gap, 8px);
+          box-sizing: border-box;
+        }
+        .fit-stack-item {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          flex: 0 0 auto;
+        }
+        .fit-stack-item > * {
+          width: 100%;
+        }
+        .fit-stack-item.is-grow {
+          flex: 1 1 0%;
+          min-height: 0;
+        }
+        .fit-stack-item.is-grow > * {
+          flex: 1 1 auto;
+          height: 100%;
+        }
+        .fit-stack-item.is-align-bottom {
+          margin-top: auto;
+        }
+        .fit-stack-item.is-center-spacer {
+          margin-top: auto;
+          margin-bottom: auto;
+        }
+      </style>
+      <div class="fit-stack-root" style="--fit-stack-gap: ${gap};">
+        ${(this._cards || []).map(({ el, cfg }) => {
+          const isGrow = cfg?.grow === true;
+          const isBottom = cfg?.align_bottom === true || cfg?.compact === true;
+          const isCenter = cfg?.align_center === true;
+          return html`
+            <div class="fit-stack-item ${isGrow ? 'is-grow' : ''} ${isBottom ? 'is-align-bottom' : ''} ${isCenter ? 'is-center-spacer' : ''}">
+              ${el}
+            </div>
+          `;
+        })}
+      </div>
+    `;
+  }
+}
+
+if (!customElements.get("fit-stack-card")) {
+  customElements.define("fit-stack-card", FitStackCard);
 }
 
 window.customCards = window.customCards || [];

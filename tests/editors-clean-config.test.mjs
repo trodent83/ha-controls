@@ -21,6 +21,7 @@ const CARD_EDITOR_TAGS = [
   ["radiator-control-card/radiator-control-card-editor.js", "radiator-control-card-editor"],
   ["room-status-card/room-status-card-editor.js", "room-status-card-editor"],
   ["task-list-card/task-list-card-editor.js", "task-list-card-editor"],
+  ["tasks-hub-card/tasks-hub-card-editor.js", "tasks-hub-card-editor"],
   ["universal-select-card/universal-select-card-editor.js", "universal-select-card-editor"],
   ["vacuum-map-card/vacuum-map-card-editor.js", "vacuum-map-card-editor"],
   ["vacuum-select-card/vacuum-select-card-editor.js", "vacuum-select-card-editor"],

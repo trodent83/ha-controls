@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.0.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
 
 /**
  * VGN/VAG API endpoint for departures using the VGN outer-network EFA endpoint.
@@ -127,6 +127,8 @@ class VGNDepartureCard extends HAControlBase {
       _lastUpdated: { state: true },
       _error: { state: true },
       _loading: { state: true },
+      _hubDir: { state: true },
+      _hubTick: { state: true },
     };
   }
 
@@ -172,6 +174,9 @@ class VGNDepartureCard extends HAControlBase {
     this._loading = false;
     this._pollTimer = null;
     this._localTickTimer = null;
+    this._hubClockTimer = null;
+    this._hubDir = "amberg";
+    this._hubTick = Date.now();
     this._nextDepartures = {};
     this._goneForDay = {};
     this._rawCalendarEvents = [];
@@ -181,15 +186,54 @@ class VGNDepartureCard extends HAControlBase {
     this._handleCalendarRefreshed = this._handleCalendarRefreshed.bind(this);
   }
 
+  _getAllConfiguredWatches(cfg = this.config) {
+    const list = [];
+    if (Array.isArray(cfg?.watches)) list.push(...cfg.watches);
+    if (Array.isArray(cfg?.outbound_watches)) list.push(...cfg.outbound_watches);
+    if (Array.isArray(cfg?.return_watches)) list.push(...cfg.return_watches);
+    return list;
+  }
+
+  _getActiveWatches() {
+    if (this.config?.mode === "hub") {
+      if (this._hubDir === "back" && Array.isArray(this.config.return_watches) && this.config.return_watches.length > 0) {
+        return this.config.return_watches;
+      }
+      if (Array.isArray(this.config.outbound_watches) && this.config.outbound_watches.length > 0) {
+        return this.config.outbound_watches;
+      }
+    }
+    return this.config?.watches || [];
+  }
+
+  _syncHubDirectionFromHass() {
+    if (this.config?.mode !== "hub" || !this.config?.direction_entity || !this.hass) return false;
+    const raw = String(this.hass.states?.[this.config.direction_entity]?.state || "").toLowerCase();
+    if (!raw) return false;
+    const nextDir = (raw.includes("home") || raw.includes("back") || raw.includes("sulzbach")) ? "back" : "amberg";
+    if (nextDir !== this._hubDir) {
+      this._hubDir = nextDir;
+      return true;
+    }
+    return false;
+  }
+
   _getWatchedEntities(config) {
-    const watched = new Set(super._getWatchedEntities(config));
-    if (this.config?.calendar_entity) {
-      watched.add(this.config.calendar_entity);
+    const cfg = config || this.config;
+    const watched = new Set(super._getWatchedEntities(cfg));
+    if (cfg?.calendar_entity) {
+      watched.add(cfg.calendar_entity);
     }
-    if (this.config?.alert_overrides_helper) {
-      watched.add(this.config.alert_overrides_helper);
+    if (cfg?.alert_overrides_helper) {
+      watched.add(cfg.alert_overrides_helper);
     }
-    for (const watch of (this.config?.watches || [])) {
+    if (cfg?.direction_entity) {
+      watched.add(cfg.direction_entity);
+    }
+    if (cfg?.holiday_entity) {
+      watched.add(cfg.holiday_entity);
+    }
+    for (const watch of this._getAllConfiguredWatches(cfg)) {
       if (watch.helper) watched.add(watch.helper);
       if (watch.alerts_enabled_switch) watched.add(watch.alerts_enabled_switch);
     }
@@ -211,7 +255,7 @@ class VGNDepartureCard extends HAControlBase {
 
   _watchKey(watch, idx) {
     const line = String(watch?.line || '');
-    const watches = this.config?.watches || [];
+    const watches = this._getActiveWatches();
     const sameLineCount = watches.filter(w => String(w?.line || '') === line).length;
     return sameLineCount > 1 ? `${idx}:${line}` : line;
   }
@@ -219,6 +263,7 @@ class VGNDepartureCard extends HAControlBase {
   updated(changedProps) {
     super.updated(changedProps);
     if (changedProps.has('hass')) {
+      const dirChanged = this._syncHubDirectionFromHass();
       const oldHass = changedProps.get('hass');
       const calEntity = this.config?.calendar_entity;
       if (!oldHass && this.hass) {
@@ -239,20 +284,26 @@ class VGNDepartureCard extends HAControlBase {
         } else if (staleFetch) {
           // Refresh rolling window / midnight date rollover under disable_timer: true
           this._fetchCalendarDepartures();
+        } else if (dirChanged && this._rawCalendarEvents?.length > 0) {
+          this._processCalendarWatches(this._rawCalendarEvents);
         } else if (this.config?.disable_timer && this._rawCalendarEvents?.length > 0) {
           // Recompute countdowns from calendar events whenever watched helpers or overrides change
           this._recomputeLocalTick();
         }
+      } else if (dirChanged && !calEntity && this.hass) {
+        this._fetchDepartures();
       }
     }
   }
 
   setConfig(config) {
+    const isHub = config.mode === "hub";
     const calendarEntity = config.calendar_entity !== undefined ? config.calendar_entity : "calendar.bus_scedule";
-    if (!calendarEntity && !config.stop_dhid && (!config.watches || !config.watches.some(w => w.stop_dhid))) {
+    const allWatches = this._getAllConfiguredWatches(config);
+    if (!calendarEntity && !config.stop_dhid && !allWatches.some(w => w.stop_dhid)) {
       throw new Error("calendar_entity or stop_dhid is required in card config or watches");
     }
-    if (!config.watches || !Array.isArray(config.watches) || config.watches.length === 0) {
+    if (allWatches.length === 0) {
       throw new Error("At least one watch entry is required");
     }
     const disableTimer = config.disable_timer !== undefined
@@ -272,25 +323,41 @@ class VGNDepartureCard extends HAControlBase {
       stop_name: config.stop_name || (calendarEntity ? "Bus Schedule" : config.stop_dhid) || "VGN Abfahrten",
       poll_interval: Number(config.poll_interval) || (calendarEntity ? 600 : 60),
       max_departures: Number(config.max_departures) || 12,
-      rolling_hours: config.rolling_hours ? Number(config.rolling_hours) : null,
-      rolling_past_hours: config.rolling_past_hours ? Number(config.rolling_past_hours) : 0,
+      rolling_hours: config.rolling_hours !== undefined ? Number(config.rolling_hours) : (isHub ? 3 : null),
+      rolling_past_hours: config.rolling_past_hours !== undefined ? Number(config.rolling_past_hours) : (isHub ? 1 : 0),
       write_legacy_helpers: config.write_legacy_helpers === true || config.write_legacy_helpers === "true",
       disable_timer: disableTimer,
       refresh_script: refreshScript,
       near_poll_window_min: config.near_poll_window_min !== undefined ? Number(config.near_poll_window_min) : 25
     };
+    if (typeof this.toggleAttribute === "function") {
+      this.toggleAttribute("hub", isHub);
+    }
     this._watchedEntities = null;
     this._unrecognizedKeys = this._validateConfigKeys(config, [
+      'mode', 'flat', 'direction_entity', 'holiday_entity', 'outbound_watches', 'return_watches',
       'calendar_entity', 'alert_overrides_helper', 'stop_dhid', 'stop_name', 'time_from', 'time_to',
       'days', 'poll_interval', 'max_departures', 'rolling_hours', 'rolling_past_hours',
       'write_legacy_helpers', 'watches', 'debug', 'disable_timer', 'refresh_script', 'near_poll_window_min'
     ]);
+    if (this.hass) {
+      this._syncHubDirectionFromHass();
+    }
   }
 
   connectedCallback() {
     super.connectedCallback();
     this._restoreFromCache();
     this._startPolling();
+    if (this.config?.mode === "hub" && !this._hubClockTimer) {
+      this._hubClockTimer = setInterval(() => {
+        this._hubTick = Date.now();
+        this._recomputeLocalTick();
+      }, 30000);
+      if (typeof this._hubClockTimer?.unref === "function") {
+        this._hubClockTimer.unref();
+      }
+    }
     document.addEventListener('visibilitychange', this._handleVisibilityChange);
     window.addEventListener('vgn-calendar-refreshed', this._handleCalendarRefreshed);
   }
@@ -318,7 +385,7 @@ class VGNDepartureCard extends HAControlBase {
 
     const dhids = new Set();
     if (this.config.stop_dhid) dhids.add(this.config.stop_dhid);
-    for (const w of (this.config.watches || [])) {
+    for (const w of this._getActiveWatches()) {
       if (w.stop_dhid) dhids.add(w.stop_dhid);
     }
 
@@ -343,6 +410,10 @@ class VGNDepartureCard extends HAControlBase {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopPolling();
+    if (this._hubClockTimer) {
+      clearInterval(this._hubClockTimer);
+      this._hubClockTimer = null;
+    }
     document.removeEventListener('visibilitychange', this._handleVisibilityChange);
     window.removeEventListener('vgn-calendar-refreshed', this._handleCalendarRefreshed);
   }
@@ -621,7 +692,7 @@ class VGNDepartureCard extends HAControlBase {
     const newNext = {};
     const newGoneForDay = {};
 
-    const watchesList = this.config.watches || [];
+    const watchesList = this._getActiveWatches();
     for (let wIdx = 0; wIdx < watchesList.length; wIdx++) {
       const watch = watchesList[wIdx];
       const line = String(watch.line || '');
@@ -734,7 +805,7 @@ class VGNDepartureCard extends HAControlBase {
     const dhids = new Set();
     if (defaultDhid) dhids.add(defaultDhid);
 
-    for (const watch of (this.config.watches || [])) {
+    for (const watch of this._getActiveWatches()) {
       if (watch.stop_dhid) dhids.add(watch.stop_dhid);
     }
 
@@ -783,7 +854,7 @@ class VGNDepartureCard extends HAControlBase {
     const newNext = {};
     const newGoneForDay = {};
 
-    for (const watch of (this.config.watches || [])) {
+    for (const watch of this._getActiveWatches()) {
       const line = watch.line;
       const dir = (watch.direction || '').toLowerCase();
       const stopDhid = watch.stop_dhid || this.config.stop_dhid;
@@ -858,7 +929,7 @@ class VGNDepartureCard extends HAControlBase {
   _writeHelpers() {
     if (!this.hass || !this.config?.write_legacy_helpers) return;
     const inWindow = this._isInTimeWindow();
-    const watchesList = this.config.watches || [];
+    const watchesList = this._getActiveWatches();
     for (let wIdx = 0; wIdx < watchesList.length; wIdx++) {
       const watch = watchesList[wIdx];
       if (!watch.helper) continue;
@@ -1017,8 +1088,378 @@ class VGNDepartureCard extends HAControlBase {
     return `${formatted} `;
   }
 
+  _setHubDirection(dir) {
+    if (dir === this._hubDir) return;
+    this._hubDir = dir;
+    if (this.hass && this.config?.direction_entity && this.hass.states?.[this.config.direction_entity]) {
+      const opt = dir === "back" ? "To Home" : "To Amberg";
+      const domain = this.config.direction_entity.startsWith("select.") ? "select" : "input_select";
+      this.hass.callService(domain, "select_option", {
+        entity_id: this.config.direction_entity,
+        option: opt
+      });
+    }
+    if (this.config?.calendar_entity && this._rawCalendarEvents?.length > 0) {
+      this._processCalendarWatches(this._rawCalendarEvents);
+    } else if (this.hass) {
+      this._fetchDepartures();
+    }
+    this.requestUpdate();
+  }
+
+  _toggleHoliday() {
+    if (!this.hass || !this.config?.holiday_entity) return;
+    this.hass.callService("input_boolean", "toggle", {
+      entity_id: this.config.holiday_entity
+    });
+  }
+
+  _fmtRelOffset(offsetMin) {
+    if (offsetMin === 0) return "NOW";
+    const abs = Math.abs(offsetMin);
+    const sign = offsetMin < 0 ? "-" : "+";
+    if (abs < 60) return `${sign}${abs}m`;
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return m === 0 ? `${sign}${h}h` : `${sign}${h}h ${String(m).padStart(2, "0")}m`;
+  }
+
+  _fmtHeroCountdown(offsetMin) {
+    if (offsetMin <= 0) return "NOW";
+    if (offsetMin < 60) return `${offsetMin} min`;
+    const h = Math.floor(offsetMin / 60);
+    const m = offsetMin % 60;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  }
+
+  _renderHubRailTrack(watch, wIdx, topPct, colorCls, isHoliday) {
+    const line = String(watch.line || "");
+    const wKey = this._watchKey(watch, wIdx);
+    const pastList = (this._pastDepartures && (this._pastDepartures[wKey] || this._pastDepartures[line])) || [];
+    const upList = (this._departures && (this._departures[wKey] || this._departures[line])) || [];
+    const allRuns = [...pastList, ...upList];
+    const firstActive = upList.find(d => !d.isCancelled) || null;
+    const winPast = -60;
+    const winSpan = 240; // -1h .. +3h
+
+    return allRuns.map(dep => {
+      const depDate = dep.planned || dep.realtime;
+      const timeStr = this._formatTime(depDate);
+      const off = dep.minutesUntil;
+      if (off < -65 || off > 185) return html``;
+      const leftPct = Math.max(4, Math.min(97.5, ((off - winPast) / winSpan) * 100));
+      const isNext = firstActive && dep === firstActive;
+      const alertOn = !dep.isPast && !dep.isCancelled && !isHoliday && this._isDepartureAlertActive(watch, dep);
+      const urgent = isNext && off <= 10;
+      const critical = isNext && off <= 4;
+      const cls = dep.isCancelled
+        ? "critical"
+        : dep.isPast
+          ? "past"
+          : critical
+            ? "critical bus-anim-pulse"
+            : urgent
+              ? "urgent"
+              : `${colorCls}${isNext ? " next" : ""}`;
+      const mutedCls = (!dep.isPast && !dep.isCancelled && !alertOn) ? "muted-run" : "";
+      const tip = `Line ${line} · ${timeStr} (${dep.isCancelled ? "Cancelled" : this._fmtRelOffset(off)})${dep.delay > 0 ? ` +${dep.delay}m` : ""}${dep.isPast ? "" : " — click to toggle alert"}`;
+      return html`
+        <button type="button"
+                class="bus-pip ${cls} ${mutedCls}"
+                style="left: ${leftPct.toFixed(2)}%; top: ${topPct}%; ${dep.isCancelled ? 'text-decoration: line-through;' : ''}"
+                title="${tip}"
+                @click="${() => { if (!dep.isPast && !dep.isCancelled) this._toggleDepartureAlert(watch, dep); }}">
+          ${timeStr}
+        </button>
+      `;
+    });
+  }
+
+  _renderHubLineBoard(watch, wIdx, nowClock, isHoliday) {
+    const line = String(watch.line || "");
+    const wKey = this._watchKey(watch, wIdx);
+    const isOrange = line === "486" || String(watch.color || "").toLowerCase() === "#fb923c" || wIdx === 1;
+    const accentCls = isOrange ? "b-amber" : "b-sky";
+    const pillCls = isOrange ? "pill-orange" : "pill-sky";
+    const pastRuns = (this._pastDepartures && (this._pastDepartures[wKey] || this._pastDepartures[line])) || [];
+    const upcomingRuns = (this._departures && (this._departures[wKey] || this._departures[line])) || [];
+    const activeUpcoming = upcomingRuns.filter(r => !r.isCancelled);
+    const nextRun = activeUpcoming[0] || null;
+    const featuredRun = nextRun || upcomingRuns[0] || null;
+    const laterRuns = upcomingRuns.filter(r => r !== featuredRun);
+
+    const alertSwitchEntity = watch.alerts_enabled_switch;
+    const switchOn = alertSwitchEntity ? (this.hass?.states?.[alertSwitchEntity]?.state === "on") : false;
+    const masterOn = switchOn && !isHoliday;
+
+    const isUrgent = Boolean(nextRun && nextRun.minutesUntil <= 10);
+    const isCritical = Boolean(nextRun && nextRun.minutesUntil <= 4);
+    const heroCls = isCritical ? "critical" : isUrgent ? "urgent" : isOrange ? "orange" : "";
+    const barCls = isCritical ? "danger" : isUrgent ? "amber" : isOrange ? "orange" : "";
+    const approachPct = nextRun ? Math.max(8, Math.min(100, Math.round((1 - nextRun.minutesUntil / 45) * 100))) : 0;
+
+    const defaultDest = this._hubDir === "back"
+      ? (watch.title || "Home Stop")
+      : (watch.title || (line === "486" ? "Amberg Schulzentrum" : "Amberg Bahnhof"));
+    const boardDest = watch.title || featuredRun?.direction || pastRuns[pastRuns.length - 1]?.direction || defaultDest;
+
+    return html`
+      <section class="bus-ss-card ${accentCls}">
+        <div class="bus-card-head">
+          <div class="bus-card-title">
+            <span class="bus-pill ${pillCls}" style="font-size: 13px; padding: 2px 9px;">${line}</span>
+            <span>${boardDest}</span>
+          </div>
+          ${alertSwitchEntity ? html`
+            <button type="button"
+                    class="bus-btn ${masterOn ? 'btn-ok' : ''}"
+                    style="padding: 4px 9px; font-size: 11px;"
+                    @click="${() => this._toggleAlerts(alertSwitchEntity)}">
+              <ha-icon icon="${masterOn ? 'mdi:bell-outline' : 'mdi:bell-off-outline'}"></ha-icon>
+              <span>${isHoliday ? "Paused" : switchOn ? "Alerts On" : "Muted"}</span>
+            </button>
+          ` : ''}
+        </div>
+
+        ${nextRun ? html`
+          <div class="bus-hero ${heroCls}">
+            <div class="bus-row-between">
+              <div class="bus-row" style="gap: 12px;">
+                <span class="bus-medallion ${isCritical ? 'm-danger bus-anim-pulse' : isUrgent ? 'm-amber' : isOrange ? 'm-orange' : 'm-sky'}">
+                  <ha-icon icon="mdi:bus"></ha-icon>
+                </span>
+                <div>
+                  <div class="bus-xs bus-mono bus-muted" style="text-transform: uppercase; letter-spacing: 0.06em;">Next departure</div>
+                  <div class="bus-hero-eta">${this._fmtHeroCountdown(nextRun.minutesUntil)}</div>
+                </div>
+              </div>
+              <div style="text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+                <div class="bus-row" style="gap: 6px;">
+                  <span class="bus-mono bus-bold bus-bright" style="font-size: 20px;">${this._formatTime(nextRun.planned)}</span>
+                  ${nextRun.delay > 0
+                    ? html`<span class="bus-pill pill-orange">+${nextRun.delay}m</span>`
+                    : html`<span class="bus-pill pill-ok">On time</span>`}
+                </div>
+                <span class="bus-xs bus-mono bus-muted">${isCritical ? "Leave now" : isUrgent ? "Walk soon" : "Approaching"}</span>
+              </div>
+            </div>
+            <div class="bus-prog-track">
+              <div class="bus-prog-fill ${barCls}" style="width: ${approachPct}%;"></div>
+            </div>
+          </div>
+        ` : html`
+          <div class="bus-hero off">
+            <div class="bus-row" style="gap: 10px;">
+              <span class="bus-medallion sm ${isOrange ? 'm-orange' : 'm-sky'}"><ha-icon icon="mdi:bus-clock"></ha-icon></span>
+              <div>
+                <div class="bus-bold bus-bright bus-sm">No departures in next 3h</div>
+                <div class="bus-xs bus-muted">${this._loading && !this._lastUpdated ? "Loading schedule..." : "Outside active service window"}</div>
+              </div>
+            </div>
+          </div>
+        `}
+
+        <div class="bus-col" style="gap: 4px; flex-shrink: 0;">
+          <div class="bus-section-lbl">
+            <span>Past 1h · Departed</span>
+            <span class="bus-mono">${pastRuns.length} run${pastRuns.length === 1 ? "" : "s"}</span>
+          </div>
+          ${pastRuns.length > 0 ? html`
+            <div class="bus-g2">
+              ${pastRuns.slice(-4).map(r => html`
+                <div class="bus-past-chip">
+                  <span class="bus-mono bus-bold bus-sm bus-muted" style="text-decoration: line-through;">${this._formatTime(r.planned)}</span>
+                  <span class="bus-xs bus-mono bus-soft">${this._fmtRelOffset(r.minutesUntil)}</span>
+                </div>
+              `)}
+            </div>
+          ` : html`
+            <div class="bus-past-chip" style="opacity: 0.45;">
+              <span class="bus-xs bus-mono bus-soft">No runs departed in past 1h</span>
+            </div>
+          `}
+        </div>
+
+        <div class="bus-now-divider">
+          <span class="bus-now-line"></span>
+          <span class="bus-now-pill">
+            <span class="bus-now-dot bus-anim-pulse"></span>
+            <span>NOW · ${nowClock}</span>
+          </span>
+          <span class="bus-now-line"></span>
+        </div>
+
+        <div class="bus-col grow">
+          <div class="bus-section-lbl">
+            <span>Next 3h · Upcoming</span>
+            <span class="bus-mono">${upcomingRuns.length} run${upcomingRuns.length === 1 ? "" : "s"}</span>
+          </div>
+
+          ${featuredRun ? (() => {
+            const alertActive = !featuredRun.isCancelled && !isHoliday && this._isDepartureAlertActive(watch, featuredRun);
+            const muted = !alertActive;
+            return html`
+              <button type="button"
+                      class="bus-run-card featured ${isOrange ? 'orange' : ''} ${muted ? 'muted-run' : ''}"
+                      title="Toggle alert for ${line} at ${this._formatTime(featuredRun.planned)}"
+                      @click="${() => this._toggleDepartureAlert(watch, featuredRun)}">
+                <div class="bus-row" style="gap: 8px;">
+                  <span class="bus-mono bus-bold bus-bright" style="font-size: 17px; ${featuredRun.isCancelled ? 'text-decoration: line-through;' : ''}">${this._formatTime(featuredRun.planned)}</span>
+                  ${featuredRun.isCancelled
+                    ? html`<span class="bus-pill pill-danger">Cancelled</span>`
+                    : featuredRun.delay > 0
+                      ? html`<span class="bus-pill pill-orange">+${featuredRun.delay}m</span>`
+                      : html`<span class="bus-ontime-dot" title="On time"></span>`}
+                </div>
+                <div class="bus-row" style="gap: 8px;">
+                  <span class="bus-pill ${featuredRun.isCancelled ? 'pill-danger' : isCritical ? 'pill-danger' : isUrgent ? 'pill-amber' : pillCls}" style="font-size: 12px;">
+                    ${featuredRun.isCancelled ? "—" : this._fmtRelOffset(featuredRun.minutesUntil)}
+                  </span>
+                  <span class="bus-pill ${muted ? 'pill-danger' : 'pill-ok'}" style="padding: 3px 6px;">
+                    <ha-icon icon="${muted ? 'mdi:bell-off-outline' : 'mdi:bell-outline'}"></ha-icon>
+                  </span>
+                </div>
+              </button>
+            `;
+          })() : ''}
+
+          <div class="bus-g2 bus-runs-scroll">
+            ${laterRuns.map(r => {
+              const alertActive = !r.isCancelled && !isHoliday && this._isDepartureAlertActive(watch, r);
+              const muted = !alertActive;
+              return html`
+                <button type="button"
+                        class="bus-run-card ${muted ? 'muted-run' : ''}"
+                        title="${r.isCancelled ? 'Cancelled run' : `Toggle alert for ${line} at ${this._formatTime(r.planned)}`}"
+                        @click="${() => this._toggleDepartureAlert(watch, r)}">
+                  <div class="bus-row" style="gap: 6px; min-width: 0;">
+                    <span class="bus-mono bus-bold ${r.isCancelled ? 'bus-muted' : 'bus-bright'}" style="font-size: 14.5px; ${r.isCancelled ? 'text-decoration: line-through;' : ''}">${this._formatTime(r.planned)}</span>
+                    ${r.isCancelled
+                      ? html`<span class="bus-pill pill-danger" style="font-size: 9px; padding: 1px 5px;">Cancelled</span>`
+                      : r.delay > 0
+                        ? html`<span class="bus-pill pill-orange" style="font-size: 9.5px; padding: 1px 5px;">+${r.delay}m</span>`
+                        : html`<span class="bus-ontime-dot" title="On time"></span>`}
+                  </div>
+                  <div class="bus-row" style="gap: 6px;">
+                    <span class="bus-xs bus-mono bus-muted">${r.isCancelled ? "—" : this._fmtRelOffset(r.minutesUntil)}</span>
+                    <span style="color: ${r.isCancelled || muted ? '#fecaca' : '#a7f3d0'}; display: inline-flex; --mdc-icon-size: 13px;">
+                      <ha-icon icon="${muted || r.isCancelled ? 'mdi:bell-off-outline' : 'mdi:bell-outline'}"></ha-icon>
+                    </span>
+                  </div>
+                </button>
+              `;
+            })}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  _renderHub() {
+    const watches = this._getActiveWatches();
+    const dirAmberg = this._hubDir !== "back";
+    const isHoliday = Boolean(this.config.holiday_entity && this.hass?.states?.[this.config.holiday_entity]?.state === "on");
+
+    const now = new Date();
+    const fmtAt = (deltaMin) => _fmtTimeHM(new Date(now.getTime() + deltaMin * 60000));
+    const nowClock = _fmtTimeHM(now);
+    const minus1h = fmtAt(-60);
+    const plus1h = fmtAt(60);
+    const plus2h = fmtAt(120);
+    const plus3h = fmtAt(180);
+
+    const w0 = watches[0] || { line: "456" };
+    const w1 = watches[1] || null;
+
+    return html`
+      ${this.renderStyle('vgn-departure-card.css')}
+      ${this.renderConfigValidationWarning()}
+      <div class="bus-hub-stage">
+        <!-- 1. Compact Top Control Bar -->
+        <div class="bus-ss-card bus-top-bar">
+          <div class="bus-row" style="gap: 9px; flex-wrap: wrap;">
+            <span class="bus-medallion sm m-sky">
+              <ha-icon icon="mdi:bus"></ha-icon>
+            </span>
+
+            <div class="bus-segmented">
+              <button type="button" class="${dirAmberg ? 'active' : ''}" @click="${() => this._setHubDirection('amberg')}">To Amberg</button>
+              <button type="button" class="${!dirAmberg ? 'active' : ''}" @click="${() => this._setHubDirection('back')}">Back Home</button>
+            </div>
+
+            <span class="bus-pill pill-sky">
+              <ha-icon icon="mdi:clock-outline"></ha-icon>
+              <span>-1h · ${nowClock} · +3h</span>
+            </span>
+
+            ${isHoliday
+              ? html`<span class="bus-pill pill-orange"><ha-icon icon="mdi:bag-suitcase"></ha-icon><span>Holiday — Alerts &amp; Live Poll Paused</span></span>`
+              : html`<span class="bus-pill pill-ok"><ha-icon icon="mdi:check"></ha-icon><span>Live Schedule</span></span>`}
+          </div>
+
+          <div class="bus-row" style="gap: 7px;">
+            ${this.config.holiday_entity ? html`
+              <button type="button" class="bus-btn ${isHoliday ? 'btn-amber' : ''}" @click="${() => this._toggleHoliday()}">
+                <ha-icon icon="mdi:bag-suitcase-outline"></ha-icon>
+                <span>Holiday</span>
+              </button>
+            ` : ''}
+            <button type="button" class="bus-btn btn-primary" ?disabled="${this._loading}" @click="${() => this._fetchDepartures(true)}">
+              <ha-icon class="${this._loading ? 'spin' : ''}" icon="mdi:refresh"></ha-icon>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Full-Width 4-Hour Dual-Track Rolling Timeline Rail -->
+        <section class="bus-ss-card b-sky bus-rail-card">
+          <div class="bus-row-between">
+            <div class="bus-card-title" style="font-size: 12px;">
+              <ha-icon icon="mdi:clock-outline"></ha-icon>
+              <span>Rolling Window · ${minus1h} – ${plus3h}</span>
+            </div>
+            <div class="bus-row" style="gap: 8px;">
+              <span class="bus-pill pill-sky" style="font-size: 10px; padding: 1px 6px;">${w0.line}</span>
+              ${w1 ? html`<span class="bus-pill pill-orange" style="font-size: 10px; padding: 1px 6px;">${w1.line}</span>` : ''}
+              <span class="bus-xs bus-mono bus-soft">Dimmed = Past 1h · Click pip to toggle bell</span>
+            </div>
+          </div>
+
+          <div class="bus-rail-wrap">
+            <div class="bus-rail-past"></div>
+            <div class="bus-rail-tick" style="left: 50%;"></div>
+            <div class="bus-rail-tick" style="left: 75%;"></div>
+            <div class="bus-rail-now"></div>
+
+            <span class="bus-rail-axis-lbl" style="left: 8px;">-1h<span class="bus-axis-hm"> · ${minus1h}</span></span>
+            <span class="bus-rail-axis-lbl now" style="left: 25%;">NOW · ${nowClock}</span>
+            <span class="bus-rail-axis-lbl" style="left: 50%; transform: translateX(-50%);">+1h<span class="bus-axis-hm"> · ${plus1h}</span></span>
+            <span class="bus-rail-axis-lbl" style="left: 75%; transform: translateX(-50%);">+2h<span class="bus-axis-hm"> · ${plus2h}</span></span>
+            <span class="bus-rail-axis-lbl" style="right: 8px;">+3h<span class="bus-axis-hm"> · ${plus3h}</span></span>
+
+            <span class="bus-track-badge sky">${w0.line}</span>
+            <div class="bus-track-line" style="top: 46%;"></div>
+            ${this._renderHubRailTrack(w0, 0, 46, "sky", isHoliday)}
+
+            ${w1 ? html`
+              <span class="bus-track-badge orange">${w1.line}</span>
+              <div class="bus-track-line" style="top: 77%;"></div>
+              ${this._renderHubRailTrack(w1, 1, 77, "orange", isHoliday)}
+            ` : ''}
+          </div>
+        </section>
+
+        <!-- 3. Side-by-Side Line Boards (456 Left | 486 Right) -->
+        <div class="bus-boards-grid">
+          ${watches.slice(0, 2).map((w, idx) => this._renderHubLineBoard(w, idx, nowClock, isHoliday))}
+        </div>
+      </div>
+    `;
+  }
+
   render() {
     if (!this.config) return html``;
+    if (this.config.mode === "hub") return this._renderHub();
 
     const inWindow = this._isInTimeWindow();
     const watches = this.config.watches || [];

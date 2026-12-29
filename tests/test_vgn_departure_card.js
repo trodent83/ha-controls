@@ -870,6 +870,85 @@ describe("VGNDepartureCard - Formatters, Cache, In-Flight Deduplication & Refres
       const sulzKey = card._buildOverrideKey({ line: "486", direction: "Sulzbach-Rosenberg" }, "14:15");
       assert.equal(sulzKey.dirKey, "486@14:15@sulzbach");
     });
+
+    it("mode: 'hub' renders 1:1 Studio Slate Top Bar, Dual-Track 4h Rolling Rail, Side-by-Side 456/486 Line Boards, and switches To Amberg <-> Back Home", () => {
+      const card = new VGNDepartureCard();
+      const calls = [];
+      card.hass = {
+        states: {
+          "input_select.eg_bus_direction": { state: "To Amberg", attributes: { options: ["To Amberg", "To Home"] } },
+          "input_boolean.eg_holiday_marker": { state: "off", attributes: {} },
+          "calendar.bus_scedule": { state: "off", attributes: {} },
+          "input_text.vgn_bus_alert_overrides": { state: "", attributes: {} },
+          "input_boolean.vgn_bus_456_alerts_enabled": { state: "on", attributes: {} },
+          "input_boolean.vgn_bus_486_alerts_enabled": { state: "on", attributes: {} },
+          "input_boolean.vgn_bus_back_456_alerts_enabled": { state: "on", attributes: {} },
+          "input_boolean.vgn_bus_back_486_alerts_enabled": { state: "off", attributes: {} }
+        },
+        callService: (domain, service, data) => calls.push({ domain, service, data })
+      };
+
+      card.setConfig({
+        mode: "hub",
+        direction_entity: "input_select.eg_bus_direction",
+        holiday_entity: "input_boolean.eg_holiday_marker",
+        calendar_entity: "calendar.bus_scedule",
+        outbound_watches: [
+          { line: "456", direction: "Amberg", stop_dhid: "de:09371:18085", alerts_enabled_switch: "input_boolean.vgn_bus_456_alerts_enabled", color: "#38bdf8" },
+          { line: "486", direction: "Amberg", stop_dhid: "de:09371:18017", alerts_enabled_switch: "input_boolean.vgn_bus_486_alerts_enabled", color: "#fb923c" }
+        ],
+        return_watches: [
+          { line: "456", direction: "Sulzbach", stop_dhid: "de:09361:19500", alerts_enabled_switch: "input_boolean.vgn_bus_back_456_alerts_enabled", color: "#38bdf8" },
+          { line: "486", direction: "Sulzbach", stop_dhid: "de:09361:19500", alerts_enabled_switch: "input_boolean.vgn_bus_back_486_alerts_enabled", color: "#fb923c" }
+        ]
+      });
+
+      assert.equal(card._unrecognizedKeys.length, 0);
+      const now = Date.now();
+      const mkEv = (line, dest, stop, dir, offMin) => {
+        const dt = new Date(now + offMin * 60000);
+        return {
+          summary: `Bus ${line} - ${dest}`,
+          description: `Line: ${line} | Stop: ${stop} | Direction: ${dir}`,
+          start: { dateTime: dt.toISOString() },
+          _parsedDate: dt,
+          _timeMs: dt.getTime(),
+          _cleanDest: dest
+        };
+      };
+
+      const events = [
+        mkEv("456", "Amberg Bahnhof", "de:09371:18085", "Amberg", -25),
+        mkEv("456", "Amberg Bahnhof", "de:09371:18085", "Amberg", 14),
+        mkEv("456", "Amberg Bahnhof", "de:09371:18085", "Amberg", 74),
+        mkEv("486", "Amberg Schulzentrum", "de:09371:18017", "Amberg", -18),
+        mkEv("486", "Amberg Schulzentrum", "de:09371:18017", "Amberg", 24),
+        mkEv("456", "Sulzbach-Rosenberg", "de:09361:19500", "Sulzbach", 19),
+        mkEv("486", "Sulzbach-Rosenberg", "de:09361:19500", "Sulzbach", 38)
+      ];
+      card._rawCalendarEvents = events;
+      card._processCalendarWatches(events);
+
+      const outHtml = card.render();
+      assert.match(outHtml, /To Amberg/);
+      assert.match(outHtml, /Back Home/);
+      assert.match(outHtml, /Rolling Window/);
+      assert.match(outHtml, /Amberg Bahnhof/);
+      assert.match(outHtml, /Amberg Schulzentrum/);
+      assert.match(outHtml, /Next departure/);
+      assert.match(outHtml, /Past 1h · Departed/);
+      assert.match(outHtml, /Next 3h · Upcoming/);
+
+      // Switch direction to Back Home -> selects 'To Home' and switches boards instantaneously
+      card._setHubDirection("back");
+      assert.equal(calls.some(c => c.domain === "input_select" && c.service === "select_option" && c.data.option === "To Home"), true);
+      const backHtml = card.render();
+      assert.match(backHtml, /Sulzbach-Rosenberg/);
+
+      // Holiday toggle calls input_boolean.toggle
+      card._toggleHoliday();
+      assert.equal(calls.some(c => c.domain === "input_boolean" && c.service === "toggle" && c.data.entity_id === "input_boolean.eg_holiday_marker"), true);
+    });
   });
 });
 

@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.43';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
 
 /**
  * UniversalSelectCard
@@ -89,10 +89,12 @@ class UniversalSelectCard extends HAControlBase {
     const lockedClass = isLocked ? 'locked' : '';
     const compactClass = this.config.compact === true ? 'is-compact' : '';
     const flatClass = this.config.flat === true ? 'is-flat' : '';
+    const tilesClass = this.config.tiles === true ? 'is-tiles' : '';
+    const bottomClass = this.config.align_bottom === true ? 'is-align-bottom' : '';
 
     return html`
       ${this.renderStyle('universal-select-card.css')}
-      <ha-card class="${layoutClass} ${lockedClass} ${compactClass} ${flatClass}">
+      <ha-card class="${layoutClass} ${lockedClass} ${compactClass} ${flatClass} ${tilesClass} ${bottomClass}">
         ${options.map(option => {
       const optCfg = this.config.options_config?.[option] || {};
       const isActive = stateObj.state === option;
@@ -117,8 +119,8 @@ class UniversalSelectCard extends HAControlBase {
             <!-- Renders individual option buttons with vivid semantic icon & label coloring -->
             <div class="btn ${isActive ? 'active' : ''}"
                  style="${isActive
-                   ? `--opt-color: ${activeColor}; border-color: ${activeColor}; color: ${activeColor}; background-color: color-mix(in srgb, ${activeColor} 18%, transparent);`
-                   : `--opt-color: var(--disabled-text-color, #64748b); color: var(--disabled-text-color, #64748b); background-color: transparent;`}"
+                   ? `--opt-color: ${activeColor}; border-color: color-mix(in srgb, ${activeColor} 58%, transparent); color: color-mix(in srgb, ${activeColor} 35%, #ffffff); background-color: color-mix(in srgb, ${activeColor} 18%, #0f172a);`
+                   : `--opt-color: var(--disabled-text-color, #64748b); color: #94a3b8; background-color: ${this.config.tiles ? '#0f172a' : 'transparent'};`}"
                  @mousedown="${(e) => this._handleDown(e, option)}"
                  @touchstart="${(e) => this._handleDown(e, option)}"
                  @mouseup="${(e) => this._handleUp(e)}"
@@ -128,10 +130,10 @@ class UniversalSelectCard extends HAControlBase {
                  @click="${(e) => this._handleClick(e, option)}">
               <ha-icon
                 class="${animationClass}"
-                style="color: ${isActive ? activeColor : 'var(--disabled-text-color, #64748b)'};"
+                style="color: ${isActive ? activeColor : '#64748b'};"
                 .icon="${optCfg.icon || 'mdi:circle-outline'}">
               </ha-icon>
-              ${this.config.show_label && !(isActive && optCfg.hide_label_if_active) ? html`<div class="label" style="color: ${isActive ? activeColor : 'var(--disabled-text-color, #64748b)'};">${label}</div>` : ''}
+              ${this.config.show_label && !(isActive && optCfg.hide_label_if_active) ? html`<div class="label" style="color: ${isActive ? `color-mix(in srgb, ${activeColor} 30%, #f8fafc)` : '#94a3b8'};">${label}</div>` : ''}
               ${isActive && Array.isArray(optCfg.features) ? optCfg.features.map(feature => html`
                 <feature-renderer-card 
                   .hass=${this.hass} 

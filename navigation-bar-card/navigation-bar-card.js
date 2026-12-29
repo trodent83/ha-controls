@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.5';
 
 /**
  * NavigationBarCard
@@ -472,12 +472,23 @@ class NavigationBarCard extends HAControlThresholdBase {
 
     const items = this.config.items || [];
     const actions = Array.isArray(this.config.actions) ? this.config.actions : [];
+    const floorLinks = Array.isArray(this.config.floor_links) ? this.config.floor_links : [];
     const currentPath = window.location.pathname;
 
     return html`
       ${this.renderStyle('navigation-bar-card.css')}
       <div class="nav-bar-container">
-        ${this.config.floor_badge ? html`<span class="nav-floor-badge">${this.config.floor_badge}</span>` : ''}
+        ${floorLinks.length > 0 ? html`
+          <div class="nav-floor-seg">
+            ${floorLinks.map(fl => {
+              const isFlActive = (this.config.floor_badge && String(fl.label || '').toUpperCase() === String(this.config.floor_badge).toUpperCase())
+                || (fl.navigation_path && currentPath.startsWith(fl.navigation_path.replace(/\/0$/, '')));
+              return html`
+                <button type="button" class="${isFlActive ? 'active' : ''}" @click="${() => this._navigate(fl.navigation_path)}">${fl.label}</button>
+              `;
+            })}
+          </div>
+        ` : (this.config.floor_badge ? html`<span class="nav-floor-badge">${this.config.floor_badge}</span>` : '')}
         <div class="nav-items-well">
         ${items.map((item, idx) => {
       const entityId = item.entity;
@@ -495,7 +506,8 @@ class NavigationBarCard extends HAControlThresholdBase {
       let itemStyle = '';
       let iconStyle = '';
       let labelStyle = '';
-      if (isActive && color) {
+      const tintWholeTab = item.alert_tab === true;
+      if (isActive && tintWholeTab && color) {
         itemStyle = `background: rgba(var(--rgb-primary-color, 56, 189, 248), 0.16) !important; border-color: ${color} !important;`;
         iconStyle = `color: ${color} !important;`;
         labelStyle = `color: var(--light-primary-color, #bae6fd) !important;`;
@@ -503,8 +515,8 @@ class NavigationBarCard extends HAControlThresholdBase {
         itemStyle = `background: rgba(var(--rgb-primary-color, 56, 189, 248), 0.16) !important; border-color: rgba(var(--rgb-primary-color, 56, 189, 248), 0.55) !important;`;
         iconStyle = `color: var(--primary-color, #38bdf8) !important;`;
         labelStyle = `color: var(--light-primary-color, #bae6fd) !important;`;
-      } else if (!isDisabled && color) {
-        itemStyle = `border-color: ${color} !important;`;
+      } else if (!isDisabled && tintWholeTab && color) {
+        itemStyle = `border-color: ${color} !important; background: color-mix(in srgb, ${color} 14%, transparent) !important;`;
         iconStyle = `color: ${color} !important;`;
         labelStyle = `color: ${color} !important;`;
       }
@@ -526,15 +538,20 @@ class NavigationBarCard extends HAControlThresholdBase {
         }
       }
 
+      const hasLabel = item.content !== undefined && item.content !== null && String(item.content).trim() !== '';
+      const counterSuffix = item.counter_suffix || '';
+      const tabAnim = tintWholeTab ? animation : '';
+      const badgeAnim = !tintWholeTab ? animation : '';
+
       return html`
-            <div class="nav-item ${isActive ? 'active' : ''} ${isDisabled ? 'disabled' : ''} ${animation}"
+            <div class="nav-item ${isActive ? 'active' : ''} ${isDisabled ? 'disabled' : ''} ${tabAnim}"
                  role="button"
                  aria-disabled="${isDisabled ? 'true' : 'false'}"
                  style="${itemStyle}"
                  @click="${() => this._handleItemClick(item)}">
               <ha-icon .icon="${icon}" style="${iconStyle}"></ha-icon>
-              <span class="nav-label" style="${labelStyle}">${item.content}</span>
-              ${showCounter ? html`<span class="nav-counter" style="${color ? `background-color: ${color};` : ''}">${Math.round(counterValue)}</span>` : ''}
+              ${hasLabel ? html`<span class="nav-label" style="${labelStyle}">${item.content}</span>` : ''}
+              ${showCounter ? html`<span class="nav-counter ${badgeAnim}" style="${color ? `background-color: ${color}2e; color: ${color}; border: 1px solid ${color}88;` : ''}">${Math.round(counterValue)}${counterSuffix}</span>` : ''}
             </div>
           `;
     })}

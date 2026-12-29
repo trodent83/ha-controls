@@ -3,6 +3,12 @@
    Controls row/column grid systems, text overlays, and item features.
    ========================================================================== */
 
+:host {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
 /* Main card outer wrapper */
 ha-card {
   border-radius: var(--ha-card-border-radius, 8px);
@@ -12,6 +18,27 @@ ha-card {
   padding: 0px !important;
   display: flex;
   flex-direction: column;
+}
+
+ha-card.is-grow {
+  flex: 1 1 auto;
+  height: 100%;
+}
+
+ha-card.is-grow .content-container.layout-grid {
+  flex: 1 1 auto;
+  height: 100%;
+  grid-auto-rows: 1fr;
+}
+
+ha-card.is-grow .multi-state-entity,
+ha-card.is-grow .btn {
+  flex: 1 1 auto;
+  height: 100%;
+}
+
+ha-card.is-align-bottom {
+  margin-top: auto !important;
 }
 
 ha-card.is-flat {
@@ -448,3 +475,36 @@ feature-renderer-card > * {
   background: var(--dv-color);
   flex-shrink: 0;
 }
+
+/* Inline Status Dot + Label Row (Entrances & Semantic Tiles) */
+.tile-label-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.tile-label-row feature-renderer-card,
+.tile-label-row feature-renderer-card > * {
+  width: auto;
+  display: inline-flex;
+  flex-direction: row;
+}
+
+.tile-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #475569;
+}
+
+.tile-dot.dot-ok { background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.7); }
+.tile-dot.dot-sky { background: #38bdf8; box-shadow: 0 0 6px rgba(56, 189, 248, 0.7); }
+.tile-dot.dot-teal { background: #14b8a6; box-shadow: 0 0 6px rgba(20, 184, 166, 0.7); }
+.tile-dot.dot-amber { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.75); }
+.tile-dot.dot-orange { background: #fb923c; box-shadow: 0 0 6px rgba(251, 146, 60, 0.75); }
+.tile-dot.dot-purple { background: #a855f7; box-shadow: 0 0 6px rgba(168, 85, 247, 0.7); }
+.tile-dot.dot-danger { background: #ef4444; box-shadow: 0 0 7px rgba(239, 68, 68, 0.85); }
+.tile-dot.dot-off { background: #475569; }

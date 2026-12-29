@@ -1,11 +1,11 @@
 import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
-import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.6";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || "0.1.44";
 
 /**
  * StateValueFeature
@@ -126,10 +126,20 @@ class StateValueFeature extends HAControlThresholdBase {
     const stateObj = this.hass.states[entityId];
     if (!stateObj) return html`<div class="error">${this._localize('entity_not_found')}</div>`;
 
-    // Localized state formatting
-    const displayValue = this.hass.formatEntityState
-      ? this.hass.formatEntityState(stateObj)
-      : stateObj.state;
+    // Localized or expression/decimal-controlled state formatting
+    let displayValue;
+    if (this.config.value_expression) {
+      const evaluated = this._evalExpression(this.config.value_expression, stateObj);
+      displayValue = evaluated !== undefined && evaluated !== null ? String(evaluated) : '';
+    } else if (this.config.decimals !== undefined && this.config.decimals !== null && this.config.decimals !== '') {
+      const num = parseFloat(stateObj.state);
+      const dec = Math.max(0, Math.min(6, parseInt(this.config.decimals, 10) || 0));
+      displayValue = !isNaN(num) ? num.toFixed(dec) : String(stateObj.state ?? '');
+    } else {
+      displayValue = this.hass.formatEntityState
+        ? this.hass.formatEntityState(stateObj)
+        : stateObj.state;
+    }
 
     // Evaluate expressions or fallback to static configuration
     let prefix = this.config.prefix || '';

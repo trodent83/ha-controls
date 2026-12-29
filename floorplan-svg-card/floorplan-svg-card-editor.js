@@ -1,13 +1,14 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.10';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.0';
 
 const KNOWN_KEYS = [
   "title", "mode", "floor", "default_layer", "show_floor_switcher",
   "show_toggle", "show_names", "vacuum_only",
   "vacuum_entity", "output_entity", "currently_cleaning_entity",
-  "battery_entity", "flat",
+  "battery_entity", "flat", "canvas_height",
   "readonly_entity", "weather_entity", "safety_entity",
+  "audio_mode_entity", "quiet_entity", "sbs50_socket_entity",
   "disabled_rooms", "room_map", "marker_entities", "climate_entities"
 ];
 
@@ -66,7 +67,7 @@ class FloorplanSvgCardEditor extends HAControlBase {
   _schema() {
     return [
       { name: "title", label: "Title", selector: { text: {} } },
-      { name: "mode", label: "Mode", selector: { select: { options: ["robot", "safety", "climate"] } } },
+      { name: "mode", label: "Mode", selector: { select: { options: ["robot", "safety", "safety_hub", "climate"] } } },
       { name: "floor", label: "Floor", selector: { select: { options: ["EG", "OG1", "OG2", "UG"] } } },
       { name: "default_layer", label: "Default Safety Layer", selector: { select: { options: ["all", "safety", "openings", "climate"] } } },
       { name: "show_floor_switcher", label: "Show Floor Switcher", selector: { boolean: {} } },

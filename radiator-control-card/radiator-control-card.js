@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.3';
 
 /**
  * RadiatorControlCard
@@ -492,6 +492,97 @@ class RadiatorControlCard extends HAControlThresholdBase {
     modes[2].disabled = modes[2].disabled || isTankFull;
     if (isTankFull && !isDehumidifierUnavailable) {
       modes[2].label = `${this._localize('dehumidify_mode')} (Full)`;
+    }
+
+    if (this.config.compact === true) {
+      const compactPct = isTankFull ? 100 : Math.min(100, Math.round((runTime / (threshold || 6)) * 100));
+      const compactBarCls = isTankFull || compactPct >= 85 ? 'danger' : compactPct >= 65 ? 'amber' : '';
+      const compactTone = (isDoorOpen || isTankFull)
+        ? 'tone-danger'
+        : activeMode === 'Heating'
+          ? 'tone-amber'
+          : activeMode === 'Dehumidify'
+            ? 'tone-sky'
+            : 'tone-idle';
+      const compactIcon = activeMode === 'Heating'
+        ? 'mdi:fire'
+        : activeMode === 'Dehumidify'
+          ? 'mdi:fan'
+          : 'mdi:power';
+      const compactModes = [
+        { name: 'None', label: 'Off', icon: 'mdi:power', cls: 'none', disabled: false },
+        { name: 'Heating', label: 'Heat', icon: isRadiatorUnavailable ? 'mdi:cloud-off-outline' : 'mdi:fire', cls: 'heating', disabled: isRadiatorUnavailable || isDoorOpen },
+        { name: 'Dehumidify', label: isTankFull ? 'Full' : 'Dehum', icon: isDehumidifierUnavailable ? 'mdi:cloud-off-outline' : 'mdi:water-outline', cls: 'dehumidify', disabled: isDehumidifierUnavailable || isTankFull || isDoorOpen }
+      ];
+
+      return html`
+        ${this.renderStyle('radiator-control-card.css')}
+        <ha-card class="is-compact-tile ${compactTone}">
+          <div class="compact-head">
+            <div class="compact-title" @click="${() => this._handleAction({ action: 'more-info' })}">
+              <ha-icon class="compact-ico ${activeMode === 'Dehumidify' ? 'spin' : activeMode === 'Heating' ? 'heating' : ''}" .icon="${compactIcon}"></ha-icon>
+              <span>${this.config.name || 'Drying Climate'}</span>
+            </div>
+            <div class="compact-badges">
+              ${isDoorOpen ? html`
+                <span class="compact-pill danger"><ha-icon icon="mdi:door-open"></ha-icon>Door Open</span>
+              ` : isTankFull ? html`
+                <button type="button" class="compact-pill amber clickable" @click="${() => this._markTankEmptied()}">
+                  <ha-icon icon="mdi:cup-water"></ha-icon>Tank Full · Reset
+                </button>
+              ` : timerActive ? html`
+                <button type="button" class="compact-pill sky clickable"
+                        @click="${(e) => { e.stopPropagation(); this.hass.callService('timer', 'pause', { entity_id: timerEntity }); }}"
+                        title="Tap to pause timer">
+                  <ha-icon icon="mdi:clock-outline"></ha-icon>${this._formatTimer(timerState)}
+                </button>
+              ` : html`
+                <span class="compact-pill muted">Standby</span>
+              `}
+            </div>
+          </div>
+
+          ${(activeMode === 'Dehumidify' || isTankFull) ? html`
+            <div class="compact-dehum-meta">
+              <span class="compact-tank-text">Tank ${isNaN(runTime) ? '0.0' : runTime.toFixed(1)} / ${(threshold || 6).toFixed(0)} h</span>
+              <span class="compact-power-text">${powerVal !== null && !isNaN(powerVal) ? `${powerVal} W · ` : ''}&gt;60%&rarr;&lt;45%</span>
+            </div>
+            <div class="dehumidifier-progress-bar-wrap compact-track">
+              <div class="dehumidifier-progress-bar ${compactBarCls}" style="width: ${compactPct}%;"></div>
+            </div>
+          ` : activeMode === 'Heating' ? html`
+            <div class="compact-heat-row">
+              <span class="compact-heat-target">${formattedTarget}${isUnavailable ? '' : '°'}</span>
+              <div class="compact-steppers">
+                <button type="button" class="compact-step-btn" ?disabled="${isUnavailable}" @click="${() => this._adjustTemperature(-0.5)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <button type="button" class="compact-step-btn" ?disabled="${isUnavailable}" @click="${() => this._adjustTemperature(0.5)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="compact-seg">
+            ${compactModes.map(cm => {
+              const isAct = activeMode === cm.name;
+              return html`
+                <button type="button"
+                        class="compact-seg-btn ${cm.cls} ${isAct ? 'active' : ''}"
+                        ?disabled="${cm.disabled}"
+                        @click="${() => !cm.disabled && this._selectOption(cm.name)}"
+                        @contextmenu="${(e) => { e.preventDefault(); if (!cm.disabled) this._handleHold(cm.name); }}"
+                        @touchstart="${() => { if (!cm.disabled) { clearTimeout(this._holdTimer); this._holdTimer = setTimeout(() => this._handleHold(cm.name), 1000); } }}"
+                        @touchend="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}">
+                  <ha-icon .icon="${cm.icon}"></ha-icon>
+                  <span>${cm.label}</span>
+                </button>
+              `;
+            })}
+          </div>
+        </ha-card>
+      `;
     }
 
     return html`

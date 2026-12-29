@@ -33,6 +33,41 @@
   flex-shrink: 0;
 }
 
+.nav-floor-seg {
+  display: inline-flex;
+  align-items: center;
+  background: #0f172a;
+  border: 1px solid #263248;
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.nav-floor-seg button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.nav-floor-seg button:hover {
+  color: #e2e8f0;
+  background: #172033;
+}
+
+.nav-floor-seg button.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
 .nav-items-well {
   display: inline-flex;
   align-items: center;
@@ -193,4 +228,42 @@ ha-icon {
 .pulse {
   animation: nav-pulse 2s infinite;
   will-change: transform;
+}
+
+/* Responsive Tablet & Phone Compaction */
+@media (max-width: 1120px) {
+  .nav-bar-container { padding: 4px 8px; gap: 6px; }
+  .nav-item { padding: 5px 8px; gap: 5px; }
+  .nav-label { font-size: 11.5px; }
+  .nav-action-pill { padding: 4px 8px; font-size: 10.5px; }
+}
+
+@media (max-width: 780px) {
+  .nav-bar-container { padding: 3px 6px; gap: 4px; }
+  .nav-floor-seg button { padding: 3px 6px; font-size: 10px; }
+  .nav-floor-badge { padding: 3px 7px; font-size: 10.5px; }
+  .nav-items-well { gap: 2px; padding: 3px; }
+  .nav-item { padding: 5px 7px; gap: 4px; }
+  .nav-item:not(.active) .nav-label { display: none; }
+  .nav-actions { gap: 4px; }
+  .nav-action-pill { padding: 4px 6px; font-size: 10px; gap: 3px; }
+}
+
+@media (max-width: 680px) {
+  .nav-action-pill span { display: none; }
+  .nav-action-pill { padding: 4px 6px; }
+}
+
+@media (max-width: 480px) {
+  .nav-bar-container { padding: 3px 4px; gap: 3px; }
+  .nav-floor-seg { padding: 1px; gap: 1px; }
+  .nav-floor-seg button { padding: 2px 3px; font-size: 9px; }
+  .nav-items-well { gap: 1px; padding: 2px; min-width: 0; }
+  .nav-item { padding: 3px 3px; gap: 2px; }
+  .nav-item ha-icon { --mdc-icon-size: 15px; }
+  .nav-item .nav-label { display: none; }
+  .nav-counter { font-size: 8.5px; height: 14px; min-width: 14px; padding: 0 3px; margin-left: 0; }
+  .nav-actions { gap: 2px; }
+  .nav-action-pill { width: 24px; height: 24px; padding: 0; justify-content: center; }
+  .nav-action-pill ha-icon { --mdc-icon-size: 13px; }
 }

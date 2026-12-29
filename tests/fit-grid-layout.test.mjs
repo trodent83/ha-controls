@@ -251,4 +251,22 @@ describe("FitGridLayout Zero-Scroll & Lifecycle Regression Suite", () => {
     assert.match(JSON.stringify(wrapper), /ss-panel/);
     assert.match(JSON.stringify(wrapper), /ss-accent-sky/);
   });
+
+  it("groups multiple cards sharing the same grid-area into a grid-area-stack flex column with is-grow support", () => {
+    const el = new FitGridLayout();
+    el.hass = { states: {} };
+    el.config = {
+      layout: { "grid-template-columns": "1fr 1fr", "grid-template-areas": '"col_left cleaner"' },
+      cards: [
+        { type: "grid", view_layout: { "grid-area": "col_left", panel: true, accent: "sky" } },
+        { type: "grid", view_layout: { "grid-area": "col_left", panel: true, accent: "teal", grow: true } },
+        { type: "grid", view_layout: { "grid-area": "cleaner", panel: true, accent: "sky", grow: true } }
+      ]
+    };
+    el.cards = el.config.cards.map(c => ({ config: c }));
+    const json = JSON.stringify(el.render());
+    assert.match(json, /grid-area-stack/);
+    assert.match(json, /is-grow/);
+    assert.match(json, /flex: 1 1 0%/);
+  });
 });

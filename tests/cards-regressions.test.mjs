@@ -73,6 +73,8 @@ await import("../task-list-card/task-list-card.js");
 await import("../calendar-list-card/calendar-list-card.js");
 await import("../room-status-card/room-status-card.js");
 await import("../multi-property-card/multi-property-card.js");
+await import("../feature-renderer-card/state-value-feature.js");
+await import("../tasks-hub-card/tasks-hub-card.js");
 
 describe("HA Controls Regression Suite", () => {
   beforeEach(() => {
@@ -276,7 +278,8 @@ describe("HA Controls Regression Suite", () => {
     const rendered = card.render();
     const itemTemplates = rendered.values[2];
     assert.match(String(itemTemplates[0].values[1]), /disabled/);
-    assert.equal(itemTemplates[1].values[10].values[1], 7);
+    assert.match(JSON.stringify(itemTemplates[1]), /nav-counter/);
+    assert.match(JSON.stringify(itemTemplates[1]), /\b7\b/);
     assert.ok(rendered.values[3], "Right-side actions container should render");
 
     // Trigger action pill service call
@@ -821,5 +824,248 @@ describe("HA Controls Regression Suite", () => {
     mpc.hass = { states: { "sensor.test_energy": { state: "12.4", attributes: { unit_of_measurement: "kWh" } } } };
     mpc.setConfig({ flat: true, entities: [{ entity: "sensor.test_energy", name: "Energy" }] });
     assert.match(JSON.stringify(mpc.render()), /is-flat/);
+  });
+
+  it("Studio Slate Pass 3: compact RadiatorControlCard hides inactive radiator dials, Nav floor_links/counter_suffix, UniversalSelect tiles, and StateValueFeature value_expression", () => {
+    const RadCard = registry.get("radiator-control-card");
+    const rad = new RadCard();
+    rad.hass = {
+      states: {
+        "climate.kesser_oil_radiator": { state: "off", attributes: { temperature: 23.0 } },
+        "input_select.washroom_control": { state: "None", attributes: { options: ["None", "Heating", "Dehumidify"] } },
+        "switch.dehumidifier_power_control": { state: "off", attributes: {} },
+        "select.kesser_oil_radiator_temperature_level": { state: "medium", attributes: { options: ["low", "medium", "high"] } },
+        "switch.kesser_oil_radiator_child_lock": { state: "off", attributes: {} }
+      }
+    };
+    rad.setConfig({
+      compact: true,
+      name: "Drying Climate",
+      climate_entity: "climate.kesser_oil_radiator",
+      select_entity: "input_select.washroom_control",
+      heat_level_entity: "select.kesser_oil_radiator_temperature_level",
+      child_lock_entity: "switch.kesser_oil_radiator_child_lock"
+    });
+    const idleCompact = JSON.stringify(rad.render());
+    assert.match(idleCompact, /is-compact-tile/);
+    assert.match(idleCompact, /"Off"/);
+    assert.match(idleCompact, /"Heat"/);
+    assert.match(idleCompact, /"Dehum"/);
+    assert.doesNotMatch(idleCompact, /23\.0/, "Compact idle state must NOT display 23.0 target dial");
+    assert.doesNotMatch(idleCompact, /heat-levels/, "Compact mode must NOT display extra flame/lock row");
+
+    const NavCard = registry.get("navigation-bar-card");
+    const nav = new NavCard();
+    nav.hass = { states: { "sensor.vgn_live_status": { state: "ok", attributes: { next_min_amberg: 24 } } } };
+    nav.setConfig({
+      floor_badge: "EG",
+      floor_links: [{ label: "EG", navigation_path: "/eg-dashboard/0" }, { label: "OG1", navigation_path: "/og-1-dashboard/0" }],
+      items: [{ content: "", icon: "mdi:bus", navigation_path: "/eg-dashboard/bus-amberg", entity: "sensor.vgn_live_status", attribute: "next_min_amberg", show_counter: true, counter_suffix: "m" }]
+    });
+    const navJson = JSON.stringify(nav.render());
+    assert.match(navJson, /nav-floor-seg/);
+    assert.match(navJson, /"m"/);
+
+    const SelectCard = registry.get("universal-select-card");
+    const sel = new SelectCard();
+    sel.hass = { states: { "input_select.eg_cleaning_type": { state: "Vacuum and Mop", attributes: { options: ["Vacuum", "Mop", "Vacuum and Mop", "Deep Clean"] } } } };
+    sel.setConfig({ entity: "input_select.eg_cleaning_type", tiles: true, options_order: ["Vacuum", "Deep Clean", "Vacuum and Mop", "Mop"] });
+    assert.match(JSON.stringify(sel.render()), /is-tiles/);
+
+    const StateFeat = registry.get("state-value-feature");
+    const sf = new StateFeat();
+    sf.hass = { states: { "sensor.eg_temparature_sensor_temperature": { state: "21.44" } } };
+    sf.setConfig({ entity: "sensor.eg_temparature_sensor_temperature", decimals: 1, suffix: "°" });
+    assert.match(JSON.stringify(sf.render()), /21\.4/);
+    sf.setConfig({ entity: "sensor.eg_temparature_sensor_temperature", value_expression: "'DOCKED · OFFICE'" });
+    assert.match(JSON.stringify(sf.render()), /DOCKED · OFFICE/);
+  });
+
+  it("TasksHubCard renders 1:1 Studio Slate Top Bar, 7-Day Dual-Track Rail, UP NEXT + NOW Agenda, 4-Tier Urgency Tasks, Week/Month Grids, and Replan/Day Modals", async () => {
+    const TasksHubCls = registry.get("tasks-hub-card");
+    assert.ok(TasksHubCls, "Expected tasks-hub-card custom element to be registered");
+
+    const now = new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const isoForOffset = (off) => {
+      const d = new Date(todayMid.getTime());
+      d.setDate(d.getDate() + off);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+
+    const serviceCalls = [];
+    const card = new TasksHubCls();
+    card.hass = {
+      states: {
+        "input_select.eg_tasks_view": { state: "Agenda", attributes: { options: ["Agenda", "Week", "Month"] } },
+        "todo.german_home": { state: "4", last_updated: "2026-12-29T18:00:00Z", attributes: {} },
+        "calendar.csalad": { state: "off", last_updated: "2026-12-29T18:00:00Z", attributes: {} },
+        "calendar.german_home": { state: "off", last_updated: "2026-12-29T18:00:00Z", attributes: {} }
+      },
+      callWS: async (msg) => {
+        if (msg.type === "todo/item/list" && msg.entity_id === "todo.german_home") {
+          return {
+            items: [
+              { uid: "t-overdue", summary: "Clean EG Robot Optical Sensors", description: "Below 15% threshold", status: "needs_action", due: isoForOffset(-1) },
+              { uid: "t-today", summary: "Empty Dehumidifier Water Tank", description: "UG Drying", status: "needs_action", due: isoForOffset(0) },
+              { uid: "t-tmrw", summary: "Replace Cyan Printer Toner", description: "EG Office", status: "needs_action", due: isoForOffset(1) },
+              { uid: "t-soon", summary: "Water Living Room Plants", description: "EG & OG1", status: "needs_action", due: isoForOffset(2) },
+              { uid: "t-done", summary: "Completed Task", status: "completed", due: isoForOffset(0) }
+            ]
+          };
+        }
+        return { items: [] };
+      },
+      callApi: async (_method, path) => {
+        if (path.startsWith("calendars/calendar.csalad")) {
+          return [
+            { summary: "Praktikum Shift", start: { date: isoForOffset(1) }, end: { date: isoForOffset(2) } },
+            { summary: "Family Dinner", location: "Dining Room", start: { dateTime: `${isoForOffset(2)}T18:30:00` }, end: { dateTime: `${isoForOffset(2)}T20:30:00` } }
+          ];
+        }
+        if (path.startsWith("calendars/calendar.german_home")) {
+          return [
+            { summary: "EG Auto Cleaning", start: { dateTime: `${isoForOffset(1)}T08:00:00` }, end: { dateTime: `${isoForOffset(1)}T09:00:00` } },
+            { summary: "Heating Service Check", location: "UG Heating Room", start: { dateTime: `${isoForOffset(1)}T10:00:00` }, end: { dateTime: `${isoForOffset(1)}T11:00:00` } }
+          ];
+        }
+        return [];
+      },
+      callService: async (domain, service, data) => {
+        serviceCalls.push({ domain, service, data });
+      }
+    };
+
+    card.setConfig({
+      view_entity: "input_select.eg_tasks_view",
+      max_days: 3,
+      block_future_toggles: true,
+      todo_entities: [{ entity: "todo.german_home" }],
+      calendar_entities: [
+        { entity: "calendar.csalad", name: "Family", role: "family", filters: [{ pattern: "Praktikum", case_sensitive: false }] },
+        { entity: "calendar.german_home", name: "Home", role: "home", filters: [{ pattern: "\\s+Auto\\s+Cleaning", case_sensitive: false }] }
+      ]
+    });
+
+    await card._fetchAll();
+
+    // Verify regex filters excluded Praktikum and EG Auto Cleaning
+    assert.equal(card._events.length, 2);
+    assert.equal(card._events[0].title, "Heating Service Check");
+    assert.equal(card._events[1].title, "Family Dinner");
+
+    // Verify Agenda render includes Top Bar, 7-Day Schedule Rail, UP NEXT, NOW divider, and 4-tier individual task cards
+    const agendaOut = JSON.stringify(card.render());
+    assert.match(agendaOut, /7-Day Schedule/);
+    assert.match(agendaOut, /UP NEXT/);
+    assert.match(agendaOut, /Heating Service Check/);
+    assert.match(agendaOut, /NOW · /);
+    assert.match(agendaOut, /Open within/);
+    assert.match(agendaOut, /-1d overdue/);
+    assert.match(agendaOut, /Tomorrow/);
+    assert.match(agendaOut, /Replan/);
+
+    // Verify future task toggle is locked when block_future_toggles: true
+    const futureTask = card._tasks.find(t => t.uid === "t-tmrw");
+    await card._toggleTask(futureTask);
+    assert.equal(serviceCalls.filter(c => c.domain === "todo").length, 0, "Future task must be locked from premature completion");
+
+    // Verify today task toggles cleanly
+    const todayTask = card._tasks.find(t => t.uid === "t-today");
+    await card._toggleTask(todayTask);
+    assert.equal(serviceCalls.some(c => c.domain === "todo" && c.service === "update_item" && c.data.item === "t-today" && c.data.status === "completed"), true);
+
+    // Verify Replan Modal postpones task due_date cleanly
+    card._openReplanModal(futureTask);
+    assert.equal(card._modalMode, "replan");
+    card._delayAmount = 2;
+    card._delayUnit = "days";
+    assert.match(JSON.stringify(card.render()), /Replan \/ Postpone Task/);
+    await card._saveReplan();
+    assert.equal(card._modalMode, null);
+    assert.equal(serviceCalls.some(c => c.domain === "todo" && c.service === "update_item" && c.data.item === "t-tmrw" && c.data.due_date === isoForOffset(3)), true);
+
+    // Verify Day Modal opens for rail pips / day cells
+    card._openDayModal(1);
+    assert.equal(card._modalMode, "day");
+    assert.match(JSON.stringify(card.render()), /Events & Tasks/);
+    card._modalMode = null;
+
+    // Verify Week & Month modes sync with input_select and render week-grid / cal-grid
+    card._setViewMode("week");
+    assert.equal(serviceCalls.some(c => c.domain === "input_select" && c.service === "select_option" && c.data.option === "Week"), true);
+    assert.match(JSON.stringify(card.render()), /week-grid/);
+
+    card._setViewMode("month");
+    assert.match(JSON.stringify(card.render()), /cal-grid/);
+
+    // Verify connectedCallback / disconnectedCallback timer cleanup
+    card.connectedCallback();
+    assert.ok(card._clockTimer);
+    card.disconnectedCallback();
+    assert.equal(card._clockTimer, null);
+  });
+
+  it("FloorplanSvgCard mode: 'safety_hub' renders Top Bar, 12h Activity Rail, dynamic Floor-Scoped Detail Card, Health & Network grid, and 1-per-line 17-sensor X-Sense Hub Popup", () => {
+    const FpCls = registry.get("floorplan-svg-card");
+    const fp = new FpCls();
+    const recentIso = new Date(Date.now() - 35 * 60000).toISOString();
+    const mockStates = {
+      "weather.forecast_home": { state: "sunny", attributes: {} },
+      "sensor.xsense_safety_issues": { state: "0", attributes: { severity: "ok" } },
+      "switch.wi_fi_power_strip_socket_5": { state: "on", attributes: {} },
+      "binary_sensor.main_door": { state: "off", last_changed: recentIso, attributes: {} },
+      "sensor.main_door_battery": { state: "82", attributes: {} },
+      "binary_sensor.washroom_side_door_sensor": { state: "off", last_changed: recentIso, attributes: {} },
+      "sensor.washroom_side_door_sensor_battery": { state: "100", attributes: {} },
+      "sensor.eg_temparature_sensor_temperature": { state: "22.1", attributes: {} },
+      "sensor.eg_temparature_sensor_humidity": { state: "42", attributes: {} },
+      "sensor.og_1_temperature_sensor_temperature": { state: "21.5", attributes: {} },
+      "sensor.og_1_temperature_sensor_humidity": { state: "41", attributes: {} },
+      "sensor.sonoff_snzb_02d_temperature": { state: "15.2", attributes: {} },
+      "sensor.sonoff_snzb_02d_humidity": { state: "58", attributes: {} },
+      "sensor.office_hp_color_laser_mfp_179fnw_status": { state: "Idle", attributes: {} },
+      "sensor.office_hp_color_laser_mfp_179fnw_cyan_level": { state: "18", attributes: {} },
+      "sensor.office_hp_color_laser_mfp_179fnw_magenta_level": { state: "64", attributes: {} },
+      "sensor.office_hp_color_laser_mfp_179fnw_yellow_level": { state: "52", attributes: {} },
+      "sensor.office_hp_color_laser_mfp_179fnw_black_level": { state: "79", attributes: {} }
+    };
+    for (const hex of ["01","02","03","04","05","06","07","08","09","0a","0b","0c","0f","10","11","12"]) {
+      mockStates[`binary_sensor.smoke_alarm_sbs5015498072_000000${hex}_smoke_status`] = { state: "off", attributes: {} };
+      mockStates[`binary_sensor.smoke_alarm_sbs5015498072_000000${hex}_online_status`] = { state: "on", attributes: {} };
+    }
+    mockStates["binary_sensor.carbon_monoxide_alarm_sbs5015498072_0000000d_co_status"] = { state: "off", attributes: {} };
+    mockStates["binary_sensor.carbon_monoxide_alarm_sbs5015498072_0000000d_online_status"] = { state: "on", attributes: {} };
+    fp.hass = { states: mockStates };
+    fp.setConfig({
+      mode: "safety_hub",
+      floor: "EG",
+      weather_entity: "weather.forecast_home",
+      safety_entity: "sensor.xsense_safety_issues",
+      sbs50_socket_entity: "switch.wi_fi_power_strip_socket_5"
+    });
+
+    const egJson = JSON.stringify(fp.render());
+    assert.match(egJson, /Recent Activity/);
+    assert.match(egJson, /17 X-Sense · OK/);
+    assert.match(egJson, /Printer · EG Office/);
+    assert.match(egJson, /Health &amp; Network|Health & Network/);
+
+    // Switching floor dynamically updates the floor-scoped right card (Printer STRICTLY EG-only!)
+    fp._switchFloor("OG2");
+    const og2Json = JSON.stringify(fp.render());
+    assert.match(og2Json, /OG2 Roof Windows/);
+    assert.doesNotMatch(og2Json, /Printer · EG Office/);
+
+    fp._switchFloor("UG");
+    assert.match(JSON.stringify(fp.render()), /UG Utility/);
+
+    // Opening X-Sense Hub Popup renders 1-per-line scrollable list of all 17 X-Sense devices + SBS50 base station
+    fp._xsenseModalOpen = true;
+    const modalJson = JSON.stringify(fp.render());
+    assert.match(modalJson, /X-Sense Safety System · 17 Detectors/);
+    assert.match(modalJson, /SBS50 Base Station/);
+    assert.match(modalJson, /UG Hall CO/);
+    assert.match(modalJson, /OG2 Stairs/);
   });
 });

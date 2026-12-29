@@ -41,6 +41,8 @@ describe("Safe CSP ExpressionEvaluator", () => {
     assert.equal(evaluateExpression("'a,b,c'.split(',').slice(1, 3).join('-')", ctx), "b-c");
     assert.equal(evaluateExpression("Math.max(5, parseInt('42', 10), parseFloat('3.5'))", ctx), 42);
     assert.equal(evaluateExpression("String(Number('12') + 8)", ctx), "20");
+    assert.equal(evaluateExpression("Number.isFinite(parseFloat('15.24')) ? parseFloat('15.24').toFixed(1) + '°' : '--'", ctx), "15.2°");
+    assert.equal(evaluateExpression("Number.isFinite(parseFloat('unavailable'))", ctx), false);
   });
 
   it("caches compiled AST across repeated evaluations", () => {

@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.0.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
 
 /**
  * VGNDepartureCardEditor
@@ -20,6 +20,7 @@ class VGNDepartureCardEditor extends HAControlBase {
   setConfig(config) {
     this.config = config;
     const knownKeys = [
+      'mode', 'flat', 'direction_entity', 'holiday_entity', 'outbound_watches', 'return_watches',
       'calendar_entity', 'alert_overrides_helper', 'stop_dhid', 'stop_name', 'time_from', 'time_to',
       'days', 'poll_interval', 'max_departures', 'rolling_hours', 'rolling_past_hours',
       'write_legacy_helpers', 'watches', 'debug', 'disable_timer', 'refresh_script', 'near_poll_window_min'
@@ -32,6 +33,7 @@ class VGNDepartureCardEditor extends HAControlBase {
     if (!src) return;
     const cleaned = { type: src.type };
     for (const key of [
+      'mode', 'flat', 'direction_entity', 'holiday_entity', 'outbound_watches', 'return_watches',
       'calendar_entity', 'alert_overrides_helper', 'stop_dhid', 'stop_name', 'time_from', 'time_to',
       'days', 'poll_interval', 'max_departures', 'rolling_hours', 'rolling_past_hours',
       'write_legacy_helpers', 'watches', 'debug', 'disable_timer', 'refresh_script', 'near_poll_window_min'

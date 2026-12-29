@@ -7,6 +7,235 @@
 :host {
   display: block;
   width: 100%;
+  margin-top: auto;
+}
+
+/* Studio Slate Compact Recessed Tile (Main Home Page Washroom Footer) */
+ha-card.is-compact-tile {
+  padding: 9px 10px !important;
+  gap: 7px;
+  border-radius: 8px;
+  background: #0d1526;
+  border: 1px solid #263248;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+ha-card.is-compact-tile.tone-sky {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.14) 0%, rgba(13, 21, 38, 0.96) 100%);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+ha-card.is-compact-tile.tone-amber {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.14) 0%, rgba(13, 21, 38, 0.96) 100%);
+  border-color: rgba(245, 158, 11, 0.48);
+}
+
+ha-card.is-compact-tile.tone-danger {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.18) 0%, rgba(13, 21, 38, 0.96) 100%);
+  border-color: rgba(239, 68, 68, 0.58);
+}
+
+.compact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.compact-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.compact-ico {
+  --mdc-icon-size: 15px;
+  color: #94a3b8;
+}
+
+ha-card.is-compact-tile.tone-sky .compact-ico {
+  color: #38bdf8;
+}
+
+ha-card.is-compact-tile.tone-amber .compact-ico {
+  color: #f59e0b;
+}
+
+.compact-ico.spin {
+  animation: rotation-loop 2.4s linear infinite;
+}
+
+.compact-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.compact-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid #263248;
+  background: #0f172a;
+  color: #94a3b8;
+}
+
+.compact-pill ha-icon {
+  --mdc-icon-size: 11px;
+}
+
+.compact-pill.clickable {
+  cursor: pointer;
+}
+
+.compact-pill.sky {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.52);
+  color: #bae6fd;
+}
+
+.compact-pill.amber {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.52);
+  color: #fde68a;
+}
+
+.compact-pill.danger {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.62);
+  color: #fecaca;
+}
+
+.compact-dehum-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-tank-text {
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.compact-power-text {
+  color: #94a3b8;
+}
+
+.compact-track {
+  height: 6px;
+}
+
+.compact-heat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.compact-heat-target {
+  font-size: 16px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #fde68a;
+}
+
+.compact-steppers {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.compact-step-btn {
+  width: 28px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid #263248;
+  background: #172033;
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.compact-step-btn ha-icon {
+  --mdc-icon-size: 14px;
+}
+
+.compact-seg {
+  display: flex;
+  width: 100%;
+  background: #070c17;
+  border: 1px solid #1e293b;
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+  box-sizing: border-box;
+}
+
+.compact-seg-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 4px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.compact-seg-btn ha-icon {
+  --mdc-icon-size: 13px;
+  color: currentColor;
+}
+
+.compact-seg-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.compact-seg-btn.none.active {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+.compact-seg-btn.heating.active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.compact-seg-btn.heating.active ha-icon {
+  color: #f59e0b;
+}
+
+.compact-seg-btn.dehumidify.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.compact-seg-btn.dehumidify.active ha-icon {
+  color: #38bdf8;
 }
 
 ha-card {

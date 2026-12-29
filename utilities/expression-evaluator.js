@@ -28,9 +28,19 @@ const FORBIDDEN_PROPERTIES = new Set([
   "prototype"
 ]);
 
+const SAFE_NUMBER = Object.freeze(Object.assign(
+  (v) => Number(v),
+  {
+    isFinite: Number.isFinite,
+    isNaN: Number.isNaN,
+    parseFloat: Number.parseFloat,
+    parseInt: Number.parseInt
+  }
+));
+
 const ALLOWED_GLOBAL_FUNCTIONS = {
   Boolean: (v) => Boolean(v),
-  Number: (v) => Number(v),
+  Number: SAFE_NUMBER,
   String: (v) => String(v),
   parseInt: (v, radix = 10) => Number.parseInt(v, radix),
   parseFloat: (v) => Number.parseFloat(v),
@@ -48,6 +58,7 @@ const SAFE_MATH = Object.freeze({
 });
 
 const ALLOWED_ARRAY_METHODS = new Set(["includes", "indexOf", "join", "slice"]);
+const ALLOWED_NUMBER_METHODS = new Set(["toFixed"]);
 const ALLOWED_STRING_METHODS = new Set([
   "includes",
   "indexOf",
@@ -523,9 +534,10 @@ function evalAst(node, ctx) {
         throw new Error(`Forbidden property access: ${prop}`);
       }
       if (!Object.prototype.hasOwnProperty.call(obj, prop) && typeof obj[prop] === "function") {
-        // Allow only explicit safe prototype methods & Math helpers
-        if (obj === SAFE_MATH) return obj[prop];
+        // Allow only explicit safe prototype methods & Math/Number helpers
+        if (obj === SAFE_MATH || obj === SAFE_NUMBER) return obj[prop];
         if (Array.isArray(obj) && ALLOWED_ARRAY_METHODS.has(prop)) return obj[prop];
+        if (typeof obj === "number" && ALLOWED_NUMBER_METHODS.has(prop)) return obj[prop];
         if (typeof obj === "string" && ALLOWED_STRING_METHODS.has(prop)) return obj[prop];
         throw new Error(`Method access '${prop}' is not whitelisted`);
       }
@@ -556,8 +568,14 @@ function evalAst(node, ctx) {
         if (target === SAFE_MATH && Object.prototype.hasOwnProperty.call(SAFE_MATH, methodName)) {
           return SAFE_MATH[methodName](...args);
         }
+        if (target === SAFE_NUMBER && Object.prototype.hasOwnProperty.call(SAFE_NUMBER, methodName)) {
+          return SAFE_NUMBER[methodName](...args);
+        }
         if (Array.isArray(target) && ALLOWED_ARRAY_METHODS.has(methodName)) {
           return Array.prototype[methodName].apply(target, args);
+        }
+        if (typeof target === "number" && ALLOWED_NUMBER_METHODS.has(methodName)) {
+          return Number.prototype[methodName].apply(target, args);
         }
         if (typeof target === "string" && ALLOWED_STRING_METHODS.has(methodName)) {
           return String.prototype[methodName].apply(target, args);

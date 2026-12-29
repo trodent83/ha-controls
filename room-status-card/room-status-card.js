@@ -1,11 +1,11 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
-import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.56';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.57';
 
 /**
  * RoomStatusCard
@@ -105,6 +105,28 @@ class RoomStatusCard extends HAControlBase {
     }));
   }
 
+  _handleActionBtn(ev, act) {
+    if (ev) ev.stopPropagation();
+    if (!act) return;
+    if (act.navigation_path) {
+      this.dispatchEvent(new CustomEvent("hass-action", {
+        detail: {
+          config: { tap_action: { action: "navigate", navigation_path: act.navigation_path } },
+          action: "tap"
+        },
+        bubbles: true,
+        composed: true
+      }));
+    } else if (act.popup || act.tap_action) {
+      const cfg = act.popup || act.tap_action;
+      if (cfg.action === "fire-dom-event") {
+        this.dispatchEvent(new CustomEvent("ll-custom", { detail: cfg, bubbles: true, composed: true }));
+      } else {
+        this.dispatchEvent(new CustomEvent("hass-action", { detail: { config: { tap_action: cfg }, action: "tap" }, bubbles: true, composed: true }));
+      }
+    }
+  }
+
   /**
    * Renders the custom card's HTML template.
    * Generates header blocks and parses status badges list applying dynamic child features.
@@ -124,6 +146,7 @@ class RoomStatusCard extends HAControlBase {
     const has_divider = this.config.divider === true || header_settings.divider === true;
     const icon_color = this.config.icon_color || header_settings.icon_color || '';
     const badges = this.config.badges || [];
+    const actions = Array.isArray(this.config.actions) ? this.config.actions : [];
 
     return html`
       ${this.renderStyle('room-status-card.css')}
@@ -170,6 +193,12 @@ class RoomStatusCard extends HAControlBase {
               </div>
             `;
     })}
+          ${actions.map(act => html`
+            <button type="button" class="room_action_btn" @click=${(e) => this._handleActionBtn(e, act)}>
+              ${act.icon ? html`<ha-icon .icon="${act.icon}"></ha-icon>` : ''}
+              <span>${act.label || ''}</span>
+            </button>
+          `)}
           </div>
         </div>
       </ha-card>
