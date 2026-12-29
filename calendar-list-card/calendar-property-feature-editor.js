@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.0";
+const VERSION = "1.0.34";
 
 /**
  * CalendarPropertyFeatureEditor

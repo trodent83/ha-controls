@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.42';
 
 /**
  * UniversalSelectCard
@@ -75,7 +75,6 @@ class UniversalSelectCard extends HAControlBase {
       options = [...options].sort((a, b) => {
         const idxA = order.indexOf(a);
         const idxB = order.indexOf(b);
-        const idxB_val = order.indexOf(b);
         if (idxA === -1 && idxB === -1) return 0;
         if (idxA === -1) return 1;
         if (idxB === -1) return -1;
@@ -110,11 +109,14 @@ class UniversalSelectCard extends HAControlBase {
         }
       }
 
+      const activeColor = optCfg.color || 'var(--primary-color, #38bdf8)';
+
       return html`
-            <!-- Renders individual option buttons with appropriate styles and event listeners -->
-            <div class="btn" 
-                 style="background-color: ${isActive ? (optCfg.color || 'var(--primary-color)') : 'transparent'}; 
-                        color: ${isActive ? 'white' : 'var(--disabled-text-color)'};"
+            <!-- Renders individual option buttons with vivid semantic icon & label coloring -->
+            <div class="btn ${isActive ? 'active' : ''}"
+                 style="${isActive
+                   ? `--opt-color: ${activeColor}; border-color: ${activeColor}; color: ${activeColor}; background-color: color-mix(in srgb, ${activeColor} 18%, transparent);`
+                   : `--opt-color: var(--disabled-text-color, #64748b); color: var(--disabled-text-color, #64748b); background-color: transparent;`}"
                  @mousedown="${(e) => this._handleDown(e, option)}"
                  @touchstart="${(e) => this._handleDown(e, option)}"
                  @mouseup="${(e) => this._handleUp(e)}"
@@ -122,11 +124,12 @@ class UniversalSelectCard extends HAControlBase {
                  @touchcancel="${(e) => this._handleCancel(e)}"
                  @mouseleave="${(e) => this._handleCancel(e)}"
                  @click="${(e) => this._handleClick(e, option)}">
-              <ha-icon 
-                class="${animationClass}" 
+              <ha-icon
+                class="${animationClass}"
+                style="color: ${isActive ? activeColor : 'var(--disabled-text-color, #64748b)'};"
                 .icon="${optCfg.icon || 'mdi:circle-outline'}">
               </ha-icon>
-              ${this.config.show_label && !(isActive && optCfg.hide_label_if_active) ? html`<div class="label">${label}</div>` : ''}
+              ${this.config.show_label && !(isActive && optCfg.hide_label_if_active) ? html`<div class="label" style="color: ${isActive ? activeColor : 'var(--disabled-text-color, #64748b)'};">${label}</div>` : ''}
               ${isActive && Array.isArray(optCfg.features) ? optCfg.features.map(feature => html`
                 <feature-renderer-card 
                   .hass=${this.hass} 
@@ -197,6 +200,10 @@ class UniversalSelectCard extends HAControlBase {
    */
   _handleDown(e, option) {
     if (this._isLocked()) return;
+    if (this._longPressTimer) {
+      clearTimeout(this._longPressTimer);
+      this._longPressTimer = null;
+    }
     this._isHolding = false;
     // Set a timer to trigger a long press (hold) action after 1 second
     this._longPressTimer = setTimeout(() => {

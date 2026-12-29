@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.8.7';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.0.1';
 
 /**
  * VGNDepartureCardEditor
@@ -19,6 +19,33 @@ class VGNDepartureCardEditor extends HAControlBase {
 
   setConfig(config) {
     this.config = config;
+    const knownKeys = [
+      'calendar_entity', 'alert_overrides_helper', 'stop_dhid', 'stop_name', 'time_from', 'time_to',
+      'days', 'poll_interval', 'max_departures', 'rolling_hours', 'rolling_past_hours',
+      'write_legacy_helpers', 'watches', 'debug', 'disable_timer', 'refresh_script', 'near_poll_window_min'
+    ];
+    this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
+  }
+
+  _cleanConfig() {
+    const src = this._config || this.config;
+    if (!src) return;
+    const cleaned = { type: src.type };
+    for (const key of [
+      'calendar_entity', 'alert_overrides_helper', 'stop_dhid', 'stop_name', 'time_from', 'time_to',
+      'days', 'poll_interval', 'max_departures', 'rolling_hours', 'rolling_past_hours',
+      'write_legacy_helpers', 'watches', 'debug', 'disable_timer', 'refresh_script', 'near_poll_window_min'
+    ]) {
+      if (src[key] !== undefined) cleaned[key] = src[key];
+    }
+    this._preserveStandardKeys(src, cleaned);
+    this._config = cleaned;
+    this.config = cleaned;
+    this.dispatchEvent(new CustomEvent('config-changed', {
+      detail: { config: cleaned },
+      bubbles: true,
+      composed: true
+    }));
   }
 
   _valueChanged(path, value) {
@@ -200,16 +227,28 @@ class VGNDepartureCardEditor extends HAControlBase {
             ></ha-input>
           </div>
 
-          <ha-input
-            label="Gleitendes Fenster in Stunden (z.B. 3, optional)"
-            type="number"
-            min="0"
-            max="24"
-            step="0.5"
-            .value="${this.config.rolling_hours || ''}"
-            @change="${e => this._valueChanged('rolling_hours', parseFloat(e.target.value) || 0)}"
-            hint="Zeigt z.B. Abfahrten der nächsten 3 Std. ab Jetzt (überschreibt Von/Bis)"
-          ></ha-input>
+          <div class="vgn-editor-row">
+            <ha-input
+              label="Rolling Past Window (hours, e.g. 1)"
+              type="number"
+              min="0"
+              max="12"
+              step="0.5"
+              .value="${this.config.rolling_past_hours || ''}"
+              @change="${e => this._valueChanged('rolling_past_hours', parseFloat(e.target.value) || 0)}"
+            ></ha-input>
+
+            <ha-input
+              label="Gleitendes Fenster in Stunden (z.B. 3, optional)"
+              type="number"
+              min="0"
+              max="24"
+              step="0.5"
+              .value="${this.config.rolling_hours || ''}"
+              @change="${e => this._valueChanged('rolling_hours', parseFloat(e.target.value) || 0)}"
+              hint="Zeigt z.B. Abfahrten der nächsten 3 Std. ab Jetzt (überschreibt Von/Bis)"
+            ></ha-input>
+          </div>
 
           <ha-input
             label="Wochentage (z.B. tue, wed, thu, fri)"

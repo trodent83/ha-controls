@@ -9,6 +9,19 @@
     background: transparent;
 }
 
+.vacuum-only-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    margin-bottom: 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: var(--ss-sky-bg, rgba(56, 189, 248, 0.16));
+    border: 1px solid var(--ss-sky-border, rgba(56, 189, 248, 0.55));
+    color: var(--ss-sky-text, #bae6fd);
+}
+
 /* Responsive grid layout for room buttons */
 .room-grid {
     display: grid;
@@ -27,10 +40,10 @@
     justify-content: center;
     cursor: pointer;
     
-    /* Design Tokens: Inherit Home Assistant theme variables for cards */
-    border-radius: var(--ha-card-border-radius, 16px);
-    background: var(--ha-card-background, var(--card-background-color, white));
-    border: var(--ha-card-border, 1px solid rgba(255, 255, 255, 0.08));
+    /* Design Tokens: Studio Slate zero-blur surfaces */
+    border-radius: var(--ha-card-border-radius, 8px);
+    background: var(--ss-surface-elevated, var(--ha-card-background, #172033));
+    border: 1px solid var(--ss-border, #263248);
     box-shadow: var(--ha-card-box-shadow, none);
     
     padding: 8px;
@@ -98,13 +111,16 @@
     color: var(--secondary-text-color);
 }
 
-/* Active selection state styles for Grid room buttons */
+/* Active selection state styles for Grid room buttons (colored icon + label) */
 .room-button.active {
-    /* Uses dynamic variables selection-color & selection-foreground injected by JS config */
-    background-color: var(--selection-color) !important;
-    color: var(--selection-foreground) !important;
+    background-color: color-mix(in srgb, var(--selection-color) 20%, transparent) !important;
+    color: var(--selection-color) !important;
     border-color: var(--selection-color) !important;
-    box-shadow: 0px 2px 4px rgba(0, 0, 0, 0.1);
+    box-shadow: 0px 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.room-button.active ha-icon {
+    color: var(--selection-color) !important;
 }
 
 /* Icon dimensions and inline alignment settings */

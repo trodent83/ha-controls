@@ -1,7 +1,7 @@
 /* ==========================================================================
-   RADIATOR CONTROL CARD STYLESHEET
-   Supports responsive grid layouts, custom HSL hover/active states, 
-   thermostat target controllers, and GPU-accelerated animations.
+   RADIATOR CONTROL CARD STYLESHEET (Luminous Studio Slate — Zero Blur)
+   Direct borderless icons, vivid semantic active icon+label coloring,
+   6h tank runtime bar, heat levels, child lock, and power badge.
    ========================================================================== */
 
 :host {
@@ -9,110 +9,138 @@
   width: 100%;
 }
 
-/* Card container outer wrap */
 ha-card {
-  border-radius: var(--ha-card-border-radius, 12px);
+  border-radius: var(--ha-card-border-radius, 8px);
   overflow: hidden;
-  padding: 16px !important;
+  padding: 14px !important;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  background: var(--ha-card-background, var(--card-background-color, rgba(20, 24, 28, 0.9)));
-  backdrop-filter: var(--ha-card-backdrop-filter, none);
-  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none);
-  border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.05));
-  box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgba(0, 0, 0, 0.25));
-  transition: all 0.3s ease;
+  gap: 12px;
+  background: var(--ss-surface, var(--ha-card-background, #111827));
+  border: 1px solid var(--ss-border, #263248);
+  box-shadow: var(--ha-card-box-shadow, 0 10px 26px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  transition: border-color 180ms ease;
 }
 
-/* ==========================================================================
-   HEADER SECTION STYLES
-   ========================================================================== */
+/* Header */
 .header-container {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   width: 100%;
 }
 
 .title-area {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--primary-text-color);
-  font-weight: 600;
-  font-size: 14px;
+  gap: 7px;
+  color: var(--ss-text-bright, var(--primary-text-color, #f8fafc));
+  font-weight: 700;
+  font-size: 13.5px;
 }
 
 .title-icon {
-  --mdc-icon-size: 20px;
-  color: var(--secondary-text-color);
+  --mdc-icon-size: 19px;
+  color: var(--secondary-text-color, #94a3b8);
 }
 
-/* Blinks radiator icon if heating state is active */
 .title-icon.heating {
-  color: var(--warning-color, orange);
+  color: var(--ss-amber, #f59e0b);
   animation: blink-orange 1.5s linear infinite;
   will-change: opacity;
 }
 
 .temp-badge {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 4px 8px;
-  border-radius: 20px;
-  background: rgba(var(--rgb-primary-text-color), 0.05);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ss-border, #263248);
+  background: var(--ss-surface-muted, #0f172a);
 }
 
-/* ==========================================================================
-   TARGET THERMOSTAT CONTROLLER
-   ========================================================================== */
+.temp-badge ha-icon {
+  --mdc-icon-size: 14px;
+}
+
+.door-open-badge {
+  color: var(--ss-danger-text, #fecaca);
+  border-color: var(--ss-danger-border, rgba(239, 68, 68, 0.65));
+  background: var(--ss-danger-bg, rgba(239, 68, 68, 0.22));
+}
+
+.door-open-badge ha-icon {
+  color: var(--ss-danger, #ef4444);
+}
+
+.tank-full-badge {
+  color: var(--ss-amber-text, #fde68a);
+  border-color: var(--ss-amber-border, rgba(245, 158, 11, 0.55));
+  background: var(--ss-amber-bg, rgba(245, 158, 11, 0.16));
+  animation: pulse-timer 2s ease-in-out infinite;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tank-full-badge:hover {
+  border-color: var(--ss-amber, #f59e0b);
+  background: rgba(245, 158, 11, 0.26);
+}
+
+.tank-full-badge ha-icon {
+  color: var(--ss-amber, #f59e0b);
+}
+
+/* Target Thermostat Controller */
 .target-controller {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  gap: 20px;
   width: 100%;
-  padding: 8px 0;
-  transition: opacity 0.25s ease;
+  padding: 6px 0;
+  transition: opacity 200ms ease;
 }
 
 .target-controller.disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   pointer-events: none;
 }
 
 .adjust-btn {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(var(--rgb-primary-text-color), 0.08);
-  color: var(--primary-text-color);
+  border-radius: 8px;
+  border: 1px solid var(--ss-border, #263248);
+  background: var(--ss-surface-elevated, #172033);
+  color: var(--primary-text-color, #e2e8f0);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   outline: none;
-  transition: background 0.2s ease, transform 0.1s ease;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .adjust-btn[disabled] {
-  opacity: 0.5;
+  opacity: 0.45;
   pointer-events: none;
   cursor: not-allowed;
 }
 
 .adjust-btn:hover {
-  background: rgba(var(--rgb-primary-text-color), 0.15);
+  background: var(--ss-surface-hover, #1e293b);
+  border-color: var(--primary-color, #38bdf8);
 }
 
 .adjust-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.94);
 }
 
 .adjust-btn ha-icon {
@@ -123,38 +151,94 @@ ha-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 100px;
+  min-width: 96px;
 }
 
 .target-value {
   font-size: 32px;
-  font-weight: 700;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  color: var(--primary-text-color);
+  color: var(--ss-amber-text, #fde68a);
 }
 
 .target-label {
   font-size: 10px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 1px;
-  opacity: 0.6;
+  letter-spacing: 0.08em;
   margin-top: 4px;
-  color: var(--secondary-text-color);
+  color: var(--secondary-text-color, #94a3b8);
 }
 
-/* ==========================================================================
-   MODE SELECTOR SEGMENTED BUTTONS
-   ========================================================================== */
-.mode-selector {
+/* Optional Heat Level Flames & Child Lock Row */
+.extras-row {
   display: flex;
+  align-items: center;
   gap: 8px;
   width: 100%;
-  transition: opacity 0.25s ease;
 }
 
-.mode-selector.disabled {
-  opacity: 0.5;
+.heat-levels {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.level-btn[disabled],
+.lock-btn[disabled] {
+  opacity: 0.45;
   pointer-events: none;
+  cursor: not-allowed;
+}
+
+.level-btn,
+.lock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ss-border, #263248);
+  background: var(--ss-surface-elevated, #172033);
+  color: var(--ss-text-soft, #64748b);
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.level-btn ha-icon,
+.lock-btn ha-icon {
+  --mdc-icon-size: 16px;
+  color: currentColor;
+}
+
+.level-btn:hover,
+.lock-btn:hover {
+  background: var(--ss-surface-hover, #1e293b);
+  border-color: var(--primary-color, #38bdf8);
+  color: var(--primary-text-color, #e2e8f0);
+}
+
+.level-btn.active,
+.lock-btn.active {
+  background: var(--ss-amber-bg, rgba(245, 158, 11, 0.16));
+  border-color: var(--ss-amber-border, rgba(245, 158, 11, 0.55));
+  color: var(--ss-amber-text, #fde68a);
+}
+
+.level-btn.active ha-icon,
+.lock-btn.active ha-icon {
+  color: var(--ss-amber, #f59e0b);
+}
+
+/* Mode Segmented Selector (active colors BOTH icon and label) */
+.mode-selector {
+  display: flex;
+  gap: 7px;
+  width: 100%;
 }
 
 .mode-btn {
@@ -163,15 +247,16 @@ ha-card {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 10px 4px;
+  padding: 9px 4px;
   border-radius: 8px;
   cursor: pointer;
-  background: rgba(var(--rgb-primary-text-color), 0.05);
-  color: var(--disabled-text-color);
-  transition: all 0.25s ease;
-  border: 1px solid transparent;
-  min-height: 52px;
+  background: var(--ss-surface-muted, #0f172a);
+  color: var(--ss-text-soft, #64748b);
+  border: 1px solid var(--ss-border-light, #1e293b);
+  min-height: 50px;
+  gap: 3px;
   box-sizing: border-box;
+  transition: all 140ms ease;
 }
 
 .mode-btn.disabled {
@@ -180,111 +265,94 @@ ha-card {
   cursor: not-allowed;
 }
 
-.mode-btn:hover {
-  background: rgba(var(--rgb-primary-text-color), 0.08);
-  color: var(--primary-text-color);
-}
-
-.mode-btn.active {
-  color: var(--primary-background-color, #fff);
-  font-weight: 500;
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+.mode-btn:hover:not(.disabled) {
+  background: var(--ss-surface-elevated, #172033);
+  border-color: var(--ss-border, #263248);
+  color: var(--primary-text-color, #e2e8f0);
 }
 
 .mode-btn ha-icon {
   --mdc-icon-size: 20px;
-  margin-bottom: 4px;
+  color: currentColor;
 }
 
 .mode-label {
-  font-size: 9px;
+  font-size: 10.5px;
+  font-weight: 700;
   text-align: center;
 }
 
-/* Rotation for active fan modes */
+.mode-btn.none.active {
+  background: var(--ss-surface-hover, #1e293b);
+  border-color: var(--ss-border, #263248);
+  color: var(--ss-text-bright, #f8fafc);
+}
+
+.mode-btn.heating.active {
+  background: var(--ss-amber-bg, rgba(245, 158, 11, 0.16));
+  border-color: var(--ss-amber-border, rgba(245, 158, 11, 0.55));
+  color: var(--ss-amber-text, #fde68a);
+}
+
+.mode-btn.heating.active ha-icon {
+  color: var(--ss-amber, #f59e0b);
+}
+
+.mode-btn.dehumidify.active {
+  background: var(--ss-sky-bg, rgba(56, 189, 248, 0.16));
+  border-color: var(--ss-sky-border, rgba(56, 189, 248, 0.55));
+  color: var(--ss-sky-text, #bae6fd);
+}
+
+.mode-btn.dehumidify.active ha-icon {
+  color: var(--ss-sky, #38bdf8);
+}
+
+/* Animations */
 .mode-btn.active.rotating ha-icon {
   animation: rotation-loop 2s linear infinite;
   will-change: transform;
 }
 
-/* Pulsing effect for active heat states */
 .mode-btn.active.pulse ha-icon {
   animation: pulse-loop 2.5s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
-/* ==========================================================================
-   TIMER COUNTDOWN BAR
-   ========================================================================== */
-.timer-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.1);
-  color: var(--warning-color, orange);
-  font-size: 11px;
-  font-weight: 500;
-  box-sizing: border-box;
-  animation: pulse-timer 3s ease-in-out infinite;
-}
-
-.timer-container ha-icon {
-  --mdc-icon-size: 14px;
-}
-
-/* Bouncing effect for active dehumidifier state */
 .mode-btn.active.bounce ha-icon {
   animation: bounce-loop 1.5s ease-in-out infinite;
   will-change: transform;
 }
 
-/* Slow blinking effect for active heating state */
 .mode-btn.active.blink-slow ha-icon {
   animation: blink-slow-loop 3s ease-in-out infinite;
   will-change: opacity;
 }
 
-/* ==========================================================================
-   ANIMATIONS DEFINITIONS
-   ========================================================================== */
-@keyframes rotation-loop {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+/* Timer Countdown Bar */
+.timer-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--ss-sky-bg, rgba(56, 189, 248, 0.16));
+  border: 1px solid var(--ss-sky-border, rgba(56, 189, 248, 0.55));
+  color: var(--ss-sky-text, #bae6fd);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
 }
 
-@keyframes pulse-loop {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.15); opacity: 0.85; }
+.timer-container ha-icon {
+  --mdc-icon-size: 15px;
+  color: var(--ss-sky, #38bdf8);
 }
 
-@keyframes bounce-loop {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
-}
-
-@keyframes blink-slow-loop {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-@keyframes pulse-timer {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.65; }
-}
-
-@keyframes blink-orange {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
-}
-
-/* ==========================================================================
-   DEHUMIDIFIER PROGRESS STATUS
-   ========================================================================== */
+/* Dehumidifier Progress Status */
 .dehumidifier-status-container {
   display: flex;
   flex-direction: column;
@@ -292,23 +360,34 @@ ha-card {
   justify-content: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ss-surface-muted, #0f172a);
+  border: 1px solid var(--ss-sky-border, rgba(56, 189, 248, 0.35));
   box-sizing: border-box;
 }
 
 .dehumidifier-progress-bar-wrap {
-  width: 80%;
-  height: 6px;
-  border-radius: 3px;
-  background: rgba(var(--rgb-primary-text-color), 0.1);
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
   overflow: hidden;
 }
 
 .dehumidifier-progress-bar {
   height: 100%;
-  border-radius: 3px;
-  background: var(--info-color, #2196f3);
-  transition: width 0.3s ease;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 260ms ease;
+}
+
+.dehumidifier-progress-bar.amber {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.dehumidifier-progress-bar.danger {
+  background: linear-gradient(90deg, #dc2626, #f87171);
 }
 
 .dehumidifier-status-text {
@@ -319,15 +398,94 @@ ha-card {
 
 .dehumidifier-status-text .status-value {
   font-size: 18px;
-  font-weight: 600;
-  color: var(--primary-text-color);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ss-text-bright, #f8fafc);
 }
 
 .dehumidifier-status-text .status-label {
   font-size: 10px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 1px;
-  opacity: 0.6;
+  letter-spacing: 0.08em;
   margin-top: 2px;
-  color: var(--secondary-text-color);
+  color: var(--secondary-text-color, #94a3b8);
+}
+
+.dehumidifier-status-container.tank-full {
+  border-color: var(--ss-danger-border, rgba(239, 68, 68, 0.65));
+}
+
+.tank-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--ss-amber-border, rgba(245, 158, 11, 0.65));
+  background: var(--ss-amber-bg, rgba(245, 158, 11, 0.18));
+  color: var(--ss-amber-text, #fde68a);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.tank-reset-btn ha-icon {
+  --mdc-icon-size: 15px;
+  color: var(--ss-amber, #f59e0b);
+}
+
+.tank-reset-btn:hover {
+  background: rgba(245, 158, 11, 0.28);
+}
+
+.power-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--ss-teal-bg, rgba(20, 184, 166, 0.16));
+  border: 1px solid var(--ss-teal-border, rgba(20, 184, 166, 0.55));
+  color: var(--ss-teal-text, #99f6e4);
+}
+
+.power-badge ha-icon {
+  --mdc-icon-size: 13px;
+  color: var(--ss-teal, #14b8a6);
+}
+
+@keyframes rotation-loop {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse-loop {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.86; }
+}
+
+@keyframes bounce-loop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes blink-slow-loop {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes pulse-timer {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+
+@keyframes blink-orange {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }

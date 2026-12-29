@@ -198,9 +198,7 @@
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  background-color: rgba(var(--rgb-card-background-color, 255, 255, 255), 0.5) !important;
-  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
-  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
+  background-color: rgba(var(--rgb-card-background-color, 15, 23, 42), 0.72) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -224,8 +222,6 @@
   background: rgba(0, 0, 0, 0.45);
   z-index: 1000;
   cursor: pointer;
-  backdrop-filter: var(--ha-card-backdrop-filter, none);
-  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none);
 }
 
 .popup-window-container {
@@ -301,4 +297,13 @@
 
 .popup-close-btn:hover {
   color: var(--primary-text-color, #ffffff);
+}
+
+/* Smooth internal touch-scroll when max_height is configured (keeps page frame fixed) */
+.task-list.scrollable {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }

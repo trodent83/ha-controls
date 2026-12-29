@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.11';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
 
 /**
  * NavigationBarCard
@@ -29,6 +29,8 @@ class NavigationBarCard extends HAControlThresholdBase {
     this._lastFetchedStates = {};
     this._debounceTimer = null;
     this._isUpdatingCounts = false;
+    this._actionHoldTimer = null;
+    this._actionHoldFired = false;
     this._onLocationChanged = () => this.requestUpdate();
   }
 
@@ -46,6 +48,7 @@ class NavigationBarCard extends HAControlThresholdBase {
       clearTimeout(this._debounceTimer);
       this._debounceTimer = null;
     }
+    this._cancelActionHold();
     if (typeof window !== "undefined") {
       window.removeEventListener("location-changed", this._onLocationChanged);
       window.removeEventListener("popstate", this._onLocationChanged);
@@ -62,6 +65,26 @@ class NavigationBarCard extends HAControlThresholdBase {
   get translationPath() { return "/local/ha-controls/navigation-bar-card/translations"; }
 
   get translationVersion() { return VERSION; }
+
+  _getWatchedEntities(config) {
+    const entities = new Set(super._getWatchedEntities(config) || []);
+    const collect = (entry) => {
+      if (!entry || typeof entry !== "object") return;
+      if (entry.entity) entities.add(entry.entity);
+      const tgt = entry.tap_action?.target?.entity_id;
+      if (typeof tgt === "string") entities.add(tgt);
+      else if (Array.isArray(tgt)) tgt.forEach(e => { if (e) entities.add(e); });
+      const holdTgt = entry.hold_action?.target?.entity_id;
+      if (typeof holdTgt === "string") entities.add(holdTgt);
+      else if (Array.isArray(holdTgt)) holdTgt.forEach(e => { if (e) entities.add(e); });
+      if (Array.isArray(entry.thresholds)) {
+        entry.thresholds.forEach(t => { if (t?.entity) entities.add(t.entity); });
+      }
+    };
+    (this.config?.items || []).forEach(collect);
+    (this.config?.actions || []).forEach(collect);
+    return Array.from(entities);
+  }
 
   static getStubConfig() {
     return {
@@ -141,7 +164,7 @@ class NavigationBarCard extends HAControlThresholdBase {
 
     // Synchronous pre-check: skip async work entirely unless a todo/calendar counter entity changed
     const anyChanged = items.some((item, idx) => {
-      if (!item.show_counter || !item.entity) return false;
+      if (item.disabled || !item.show_counter || !item.entity || item.attribute) return false;
       if (!item.entity.startsWith("todo.") && !item.entity.startsWith("calendar.")) return false;
       const stateObj = this.hass.states[item.entity];
       if (!stateObj) return false;
@@ -158,7 +181,7 @@ class NavigationBarCard extends HAControlThresholdBase {
 
       for (let idx = 0; idx < items.length; idx++) {
         const item = items[idx];
-        if (!item.show_counter || !item.entity) continue;
+        if (item.disabled || !item.show_counter || !item.entity || item.attribute) continue;
 
         const entityId = item.entity;
         const cacheKey = `${idx}:${entityId}`;
@@ -310,90 +333,239 @@ class NavigationBarCard extends HAControlThresholdBase {
     }
   }
 
+  _readEntityValue(stateObj, attrName) {
+    if (!stateObj) return null;
+    if (attrName) {
+      return stateObj.attributes ? stateObj.attributes[attrName] : undefined;
+    }
+    return stateObj.state;
+  }
+
+  _handleActionConfig(actionConfig, fallbackEntity) {
+    if (!actionConfig) return;
+    const action = actionConfig.action;
+    if (action === "fire-dom-event") {
+      this.dispatchEvent(new CustomEvent("ll-custom", {
+        detail: actionConfig,
+        bubbles: true,
+        composed: true
+      }));
+    } else if ((action === "perform-action" || action === "call-service") && (actionConfig.perform_action || actionConfig.service)) {
+      const svc = actionConfig.perform_action || actionConfig.service;
+      const [domain, serviceName] = svc.split(".");
+      if (domain && serviceName && this.hass?.callService) {
+        this.hass.callService(domain, serviceName, actionConfig.data || actionConfig.service_data || {}, actionConfig.target);
+      }
+    } else if (action === "navigate" && actionConfig.navigation_path) {
+      this._navigate(actionConfig.navigation_path);
+    } else if (action === "more-info" && (actionConfig.entity || fallbackEntity)) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", {
+        detail: { entityId: actionConfig.entity || fallbackEntity },
+        bubbles: true,
+        composed: true
+      }));
+    } else {
+      this.dispatchEvent(new CustomEvent("hass-action", {
+        detail: {
+          config: { entity: fallbackEntity, tap_action: actionConfig },
+          action: "tap"
+        },
+        bubbles: true,
+        composed: true
+      }));
+    }
+  }
+
+  _startActionHold(act, isDisabled) {
+    if (isDisabled || !act?.hold_action || act.hold_action.action === "none") return;
+    this._cancelActionHold();
+    this._actionHoldFired = false;
+    this._actionHoldTimer = setTimeout(() => {
+      this._actionHoldTimer = null;
+      this._actionHoldFired = true;
+      this._handleActionConfig(act.hold_action, act.entity);
+    }, 500);
+  }
+
+  _cancelActionHold() {
+    if (this._actionHoldTimer) {
+      clearTimeout(this._actionHoldTimer);
+      this._actionHoldTimer = null;
+    }
+  }
+
+  _handleActionClick(act, resolvedAction, isDisabled) {
+    this._cancelActionHold();
+    if (this._actionHoldFired) {
+      this._actionHoldFired = false;
+      return;
+    }
+    if (!isDisabled && resolvedAction) {
+      this._handleActionConfig(resolvedAction, act.entity);
+    }
+  }
+
+  _handleActionContextMenu(e, act, isDisabled) {
+    if (isDisabled || !act?.hold_action || act.hold_action.action === "none") return;
+    e.preventDefault();
+    this._cancelActionHold();
+    if (!this._actionHoldFired) {
+      this._handleActionConfig(act.hold_action, act.entity);
+    }
+  }
+
+  _handleItemClick(item) {
+    if (!item || item.disabled) return;
+    if (item.popup) {
+      const popupAction = item.popup.action ? item.popup : { action: "fire-dom-event", ...item.popup };
+      this._handleActionConfig(popupAction, item.entity);
+      return;
+    }
+    if (item.tap_action) {
+      this._handleActionConfig(item.tap_action, item.entity);
+      return;
+    }
+    this._navigate(item.navigation_path);
+  }
+
+  _resolveItemStyling(entry, idx, isFilteredList) {
+    const entityId = entry.entity;
+    const stateObj = entityId ? this.hass.states[entityId] : null;
+    const stateValue = this._readEntityValue(stateObj, entry.attribute);
+
+    let color = entry.color || '';
+    let icon = entry.icon || 'mdi:circle-outline';
+    let animation = '';
+    let label = entry.content !== undefined ? entry.content : (entry.label || '');
+
+    if (entry.thresholds && Array.isArray(entry.thresholds)) {
+      for (const t of entry.thresholds) {
+        const targetEntityId = t.entity || entityId;
+        if (!targetEntityId) continue;
+
+        let targetValue;
+        const targetAttr = t.attribute !== undefined ? t.attribute : (targetEntityId === entityId ? entry.attribute : undefined);
+        if (isFilteredList && !targetAttr && targetEntityId === entityId && (entityId.startsWith("todo.") || entityId.startsWith("calendar."))) {
+          const val = this._filteredCounts[idx];
+          targetValue = val !== undefined ? val : (stateValue !== null && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
+        } else {
+          const targetStateObj = this.hass.states[targetEntityId];
+          if (!targetStateObj) continue;
+          targetValue = this._readEntityValue(targetStateObj, targetAttr);
+        }
+
+        if (this._checkThresholdMatch(targetValue, t.value)) {
+          if (t.color !== undefined) color = t.color;
+          if (t.icon !== undefined) icon = t.icon;
+          if (t.animation !== undefined) animation = t.animation;
+          if (t.label !== undefined) label = t.label;
+          break;
+        }
+      }
+    }
+
+    return { stateObj, stateValue, color, icon, animation, label };
+  }
+
   render() {
     if (!this.hass || !this.config) return html``;
 
     const items = this.config.items || [];
+    const actions = Array.isArray(this.config.actions) ? this.config.actions : [];
     const currentPath = window.location.pathname;
 
     return html`
       ${this.renderStyle('navigation-bar-card.css')}
       <div class="nav-bar-container">
+        <div class="nav-items-well">
         ${items.map((item, idx) => {
       const entityId = item.entity;
-      const stateObj = entityId ? this.hass.states[entityId] : null;
-      const stateValue = stateObj ? stateObj.state : null;
+      const isDisabled = item.disabled === true;
+      const { stateValue, color, icon, animation } = this._resolveItemStyling(item, idx, true);
 
-      // Defaults
-      let color = item.color || '';
-      let icon = item.icon || 'mdi:circle-outline';
-      let animation = '';
-
-      // Resolve thresholds sequentially (first match wins priority)
-      if (item.thresholds && Array.isArray(item.thresholds)) {
-        for (const t of item.thresholds) {
-          const targetEntityId = t.entity || entityId;
-          if (!targetEntityId) continue;
-
-          let targetValue;
-          if (targetEntityId === entityId && (entityId.startsWith("todo.") || entityId.startsWith("calendar."))) {
-            const val = this._filteredCounts[idx];
-            targetValue = val !== undefined ? val : (stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
-          } else {
-            const targetStateObj = this.hass.states[targetEntityId];
-            if (!targetStateObj) continue;
-            targetValue = targetStateObj.state;
-          }
-
-          if (this._checkThresholdMatch(targetValue, t.value)) {
-            if (t.color !== undefined) color = t.color;
-            if (t.icon !== undefined) icon = t.icon;
-            if (t.animation !== undefined) animation = t.animation;
-            break; // First matching rule applies
-          }
-        }
-      }
-
-      // Active highlighting: exact normalized path match (prevents prefix/substring collisions)
+      // Active highlighting: exact normalized path match (plus root dashboard fallback for index-0 Home tab)
       const normPath = (p) => (p || '').split('?')[0].replace(/\/+$/, '') || '/';
-      const isActive = item.navigation_path ? normPath(currentPath) === normPath(item.navigation_path) : false;
+      const curNorm = normPath(currentPath);
+      const itemNorm = item.navigation_path ? normPath(item.navigation_path) : '';
+      const isActive = !isDisabled && itemNorm
+        ? (curNorm === itemNorm || (idx === 0 && (itemNorm === `${curNorm}/0` || itemNorm === `${curNorm}/home`)))
+        : false;
 
       let itemStyle = '';
       let iconStyle = '';
-      if (isActive) {
-        // Highlighting primary active link
-        itemStyle = `background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12) !important; border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.25) !important;`;
-        iconStyle = `color: var(--primary-color) !important;`;
-      } else if (color) {
-        // Apply matched custom threshold styles
+      let labelStyle = '';
+      if (isActive && color) {
+        itemStyle = `background: rgba(var(--rgb-primary-color, 56, 189, 248), 0.16) !important; border-color: ${color} !important;`;
+        iconStyle = `color: ${color} !important;`;
+        labelStyle = `color: var(--light-primary-color, #bae6fd) !important;`;
+      } else if (isActive) {
+        itemStyle = `background: rgba(var(--rgb-primary-color, 56, 189, 248), 0.16) !important; border-color: rgba(var(--rgb-primary-color, 56, 189, 248), 0.55) !important;`;
+        iconStyle = `color: var(--primary-color, #38bdf8) !important;`;
+        labelStyle = `color: var(--light-primary-color, #bae6fd) !important;`;
+      } else if (!isDisabled && color) {
         itemStyle = `border-color: ${color} !important;`;
         iconStyle = `color: ${color} !important;`;
+        labelStyle = `color: ${color} !important;`;
       }
 
-      // Counter value lookup
+      // Counter value lookup (supports optional item.attribute reader and show_zero_counter)
       let counterValue = 0;
       let showCounter = false;
 
-      if (item.show_counter && entityId) {
-        if (entityId.startsWith("todo.") || entityId.startsWith("calendar.")) {
+      if (!isDisabled && item.show_counter && entityId) {
+        if (!item.attribute && (entityId.startsWith("todo.") || entityId.startsWith("calendar."))) {
           const val = this._filteredCounts[idx];
-          counterValue = val !== undefined ? val : (stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
+          counterValue = val !== undefined ? val : (stateValue !== null && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0);
+          showCounter = item.show_zero_counter ? counterValue >= 0 : counterValue > 0;
         } else {
-          counterValue = stateValue && !isNaN(parseFloat(stateValue)) ? parseFloat(stateValue) : 0;
+          const parsed = parseFloat(stateValue);
+          const hasValidNum = stateValue !== null && stateValue !== undefined && !isNaN(parsed);
+          counterValue = hasValidNum ? parsed : -1;
+          showCounter = hasValidNum && (item.show_zero_counter ? counterValue >= 0 : counterValue > 0);
         }
-        showCounter = counterValue > 0;
       }
 
       return html`
-            <div class="nav-item ${isActive ? 'active' : ''} ${animation}" 
+            <div class="nav-item ${isActive ? 'active' : ''} ${isDisabled ? 'disabled' : ''} ${animation}"
+                 role="button"
+                 aria-disabled="${isDisabled ? 'true' : 'false'}"
                  style="${itemStyle}"
-                 @click="${() => this._navigate(item.navigation_path)}">
+                 @click="${() => this._handleItemClick(item)}">
               <ha-icon .icon="${icon}" style="${iconStyle}"></ha-icon>
-              <span class="nav-label">${item.content}</span>
+              <span class="nav-label" style="${labelStyle}">${item.content}</span>
               ${showCounter ? html`<span class="nav-counter" style="${color ? `background-color: ${color};` : ''}">${Math.round(counterValue)}</span>` : ''}
             </div>
           `;
     })}
+        </div>
+        ${actions.length > 0 ? html`
+          <div class="nav-actions">
+            ${actions.map((act, aIdx) => {
+      const isDisabled = act.disabled === true;
+      const { color, icon, animation, label } = this._resolveItemStyling(act, 1000 + aIdx, false);
+      const pillStyle = !isDisabled && color ? `border-color: ${color}; color: ${color};` : '';
+      const icoStyle = !isDisabled && color ? `color: ${color};` : '';
+      const resolvedAction = act.popup
+        ? (act.popup.action ? act.popup : { action: 'fire-dom-event', ...act.popup })
+        : (act.tap_action || (act.entity ? { action: 'more-info', entity: act.entity } : null));
+      return html`
+              <button type="button"
+                      class="nav-action-pill ${isDisabled ? 'disabled' : ''} ${animation}"
+                      ?disabled="${isDisabled}"
+                      style="${pillStyle}"
+                      @pointerdown="${() => this._startActionHold(act, isDisabled)}"
+                      @pointerup="${() => this._cancelActionHold()}"
+                      @pointercancel="${() => this._cancelActionHold()}"
+                      @pointerleave="${() => this._cancelActionHold()}"
+                      @click="${() => this._handleActionClick(act, resolvedAction, isDisabled)}"
+                      @contextmenu="${(e) => this._handleActionContextMenu(e, act, isDisabled)}">
+                ${icon ? html`<ha-icon .icon="${icon}" style="${icoStyle}"></ha-icon>` : ''}
+                ${label ? html`<span>${label}</span>` : ''}
+              </button>
+            `;
+    })}
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -416,8 +588,11 @@ class NavigationBarCard extends HAControlThresholdBase {
   }
 
   setConfig(config) {
+    this._watchedEntities = null;
+    this._lastFetchedStates = {};
     this.config = {
       items: [],
+      actions: [],
       ...config
     };
     // Pre-compile regex filters for each item to avoid recompilation on every update

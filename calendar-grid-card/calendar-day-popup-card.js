@@ -1,12 +1,12 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
-import "../feature-renderer-card/feature-renderer-card.js?v=0.1.9";
+import "../feature-renderer-card/feature-renderer-card.js?v=0.1.42";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = "0.4.55";
+const VERSION = "0.4.64";
 
 /**
  * CalendarDayPopupCard

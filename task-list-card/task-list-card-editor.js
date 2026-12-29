@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.42';
 
 /**
  * TaskListCardEditor
@@ -79,6 +79,7 @@ class TaskListCardEditor extends HAControlBase {
       "title",
       "icon",
       "max_days",
+      "max_height",
       "show_no_due_date",
       "show_completed",
       "show_refresh_button",
@@ -339,6 +340,7 @@ class TaskListCardEditor extends HAControlBase {
     if (this._config.title !== undefined) cleaned.title = this._config.title;
     addIfDiff("icon", "mdi:calendar-check");
     if (this._config.max_days !== undefined) cleaned.max_days = this._config.max_days;
+    if (this._config.max_height !== undefined) cleaned.max_height = this._config.max_height;
     addIfDiff("show_no_due_date", true);
     addIfDiff("show_completed", true);
     addIfDiff("show_due_date", true);

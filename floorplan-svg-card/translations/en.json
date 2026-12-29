@@ -1,0 +1,20 @@
+{
+  "select_all": "Select All",
+  "clear": "Clear",
+  "missing_config": "Configure a floor (EG, OG1, OG2, or UG).",
+  "layer_all": "All",
+  "layer_safety": "Safety",
+  "layer_openings": "Open",
+  "layer_climate": "Info",
+  "rain_guard": "Rain Guard",
+  "dry": "Dry",
+  "no_alerts": "All OK",
+  "future_slot": "Future",
+  "vacuum_only": "Vac Only",
+  "unassigned": "Unassigned",
+  "offline": "Offline",
+  "alarm": "Alarm",
+  "open_in_rain": "Open in Rain!",
+  "open": "Open",
+  "closed": "Closed"
+}

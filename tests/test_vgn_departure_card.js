@@ -821,6 +821,55 @@ describe("VGNDepartureCard - Formatters, Cache, In-Flight Deduplication & Refres
       assert.equal(departures.length, 1, "Duplicate events at the exact same minute must be deduplicated to 1 departure");
       assert.equal(departures[0].direction, "Amberg Bahnhof");
     });
+
+    it("supports rolling_past_hours, isPast separation, isCancelled, direction-aware keys, and single-writer default", () => {
+      const card = new VGNDepartureCard();
+      const calls = [];
+      card.hass = {
+        callService: (d, s, data) => calls.push({ d, s, data }),
+        states: {
+          "input_number.vgn_bus_486_minutes": { state: "99" },
+          "input_boolean.vgn_bus_486_alerts_enabled": { state: "off" },
+          "input_text.vgn_bus_alert_overrides": { state: "" }
+        }
+      };
+      card.setConfig({
+        calendar_entity: "calendar.bus_scedule",
+        rolling_past_hours: 1,
+        rolling_hours: 3,
+        watches: [{ line: "486", direction: "Amberg", helper: "input_number.vgn_bus_486_minutes", alerts_enabled_switch: "input_boolean.vgn_bus_486_alerts_enabled" }]
+      });
+
+      const now = Date.now();
+      const pastDep = new Date(now - 30 * 60000);
+      const cancelledDep = new Date(now + 20 * 60000);
+      const activeDep = new Date(now + 50 * 60000);
+      const events = [
+        { summary: "Bus 486 - Amberg Bahnhof", description: "Direction: Amberg", start: { dateTime: pastDep.toISOString() }, _parsedDate: pastDep, _timeMs: pastDep.getTime(), _cleanDest: "Amberg Bahnhof" },
+        { summary: "Bus 486 - Amberg Bahnhof", description: "Direction: Amberg", isCancelled: true, start: { dateTime: cancelledDep.toISOString() }, _parsedDate: cancelledDep, _timeMs: cancelledDep.getTime(), _cleanDest: "Amberg Bahnhof" },
+        { summary: "Bus 486 - Amberg Bahnhof", description: "Direction: Amberg", start: { dateTime: activeDep.toISOString() }, _parsedDate: activeDep, _timeMs: activeDep.getTime(), _cleanDest: "Amberg Bahnhof" }
+      ];
+
+      card._processCalendarWatches(events);
+      assert.equal(card._pastDepartures["486"].length, 1);
+      assert.equal(card._pastDepartures["486"][0].isPast, true);
+      assert.equal(card._departures["486"].length, 2);
+      assert.equal(card._departures["486"][0].isCancelled, true);
+      assert.equal(calls.length, 0, "Single-writer default must NOT write input_number.set_value");
+
+      // Cancelled departure must ignore alert toggle
+      card._toggleDepartureAlert(card.config.watches[0], card._departures["486"][0]);
+      assert.equal(calls.length, 0, "Cancelled run must not write alert override tokens");
+
+      // Active departure must write direction-aware @amberg key
+      card._toggleDepartureAlert(card.config.watches[0], card._departures["486"][1]);
+      assert.equal(calls.length, 1);
+      assert.match(calls[0].data.value, /^\+486@\d{2}:\d{2}@amberg$/);
+
+      // Return Sulzbach-Rosenberg watch must normalize slug to @sulzbach
+      const sulzKey = card._buildOverrideKey({ line: "486", direction: "Sulzbach-Rosenberg" }, "14:15");
+      assert.equal(sulzKey.dirKey, "486@14:15@sulzbach");
+    });
   });
 });
 

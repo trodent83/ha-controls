@@ -5,7 +5,7 @@ import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.0";
+const VERSION = "1.0.34";
 
 /**
  * CalendarPropertyFeature

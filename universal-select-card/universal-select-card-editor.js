@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.42';
 
 /**
  * UniversalSelectCardEditor
@@ -79,8 +79,8 @@ class UniversalSelectCardEditor extends HAControlBase {
    */
   _baseSchema() {
     return [
-      { name: "entity", label: this._localize('controlled_dropdown'), selector: { entity: { domain: "input_select" } } },
-      { name: "lock_entity", label: this._localize('disable_control'), selector: { entity: { domain: "binary_sensor" } } },
+      { name: "entity", label: this._localize('controlled_dropdown'), selector: { entity: { domain: ["input_select", "select"] } } },
+      { name: "lock_entity", label: this._localize('disable_control'), selector: { entity: { domain: ["binary_sensor", "input_boolean"] } } },
       { name: "show_label", label: this._localize('show_labels'), selector: { boolean: {} } },
       {
         name: "layout",
@@ -481,13 +481,19 @@ class UniversalSelectCardEditor extends HAControlBase {
    * @private
    */
   _valueChanged(ev) {
-    const newConfig = ev.detail.value;
+    const newConfig = ev.detail.value || {};
 
     if (this._config && this._config.entity !== newConfig.entity) {
       const { options_config, options_order, ...rest } = newConfig;
       this._config = rest;
     } else {
-      this._config = { ...this._config, ...newConfig };
+      const schemaNames = new Set(this._baseSchema().map(s => s.name));
+      const next = {};
+      for (const [k, v] of Object.entries(this._config || {})) {
+        if (!schemaNames.has(k)) next[k] = v;
+      }
+      Object.assign(next, newConfig);
+      this._config = next;
     }
     this._fireConfigChanged();
   }

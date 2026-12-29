@@ -13,6 +13,7 @@ const CARD_EDITOR_TAGS = [
   ["calendar-list-card/calendar-list-card-editor.js", "calendar-list-card-editor"],
   ["feature-renderer-card/feature-renderer-editor-card.js", "feature-renderer-editor-card"],
   ["fit-grid-layout/fit-grid-layout-editor.js", "fit-grid-layout-editor"],
+  ["floorplan-svg-card/floorplan-svg-card-editor.js", "floorplan-svg-card-editor"],
   ["light-control-card/light-control-card-editor.js", "light-control-card-editor"],
   ["multi-property-card/multi-property-card-editor.js", "multi-property-card-editor"],
   ["multi-state-card/multi-state-card-editor.js", "multi-state-card-editor"],

@@ -17,8 +17,6 @@ ha-card {
   border-radius: var(--ha-card-border-radius, 12px) !important;
   overflow: hidden !important;
   background: var(--ha-card-background, var(--card-background-color, rgba(20, 24, 28, 0.9))) !important;
-  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
-  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.05)) !important;
   box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgba(0, 0, 0, 0.25)) !important;
   transition: all 0.3s ease !important;
@@ -294,8 +292,6 @@ ha-card.grid-card {
   width: var(--fit-popup-overlay-width, 100vw) !important;
   height: var(--fit-popup-overlay-height, 100vh) !important;
   background-color: rgba(0, 0, 0, 0.5) !important;
-  backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
-  -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;

@@ -62,10 +62,13 @@ function installMockBrowser() {
 installMockBrowser();
 await import("../navigation-bar-card/navigation-bar-card.js");
 await import("../feature-renderer-card/timer-card-feature.js");
+await import("../feature-renderer-card/icon-card-feature.js");
 await import("../universal-select-card/universal-select-card.js");
 await import("../multi-state-card/multi-state-card.js");
 await import("../weather-grid-card/weather-grid-card.js");
 await import("../radiator-control-card/radiator-control-card.js");
+await import("../floorplan-svg-card/floorplan-svg-card.js");
+await import("../vacuum-select-card/vacuum-select-card.js");
 
 describe("HA Controls Regression Suite", () => {
   beforeEach(() => {
@@ -225,5 +228,356 @@ describe("HA Controls Regression Suite", () => {
     card._holdTimer = setTimeout(() => {}, 10000);
     card.disconnectedCallback();
     assert.equal(card._holdTimer, null);
+  });
+
+  it("NavigationBarCard: supports disabled items, attribute counters, popup actions, and right-side action pills", () => {
+    const NavCard = registry.get("navigation-bar-card");
+    const card = new NavCard();
+    const dispatched = [];
+    const calls = [];
+    card.dispatchEvent = (ev) => { dispatched.push(ev); return true; };
+    card.hass = {
+      callService: (domain, service, data, target) => calls.push({ domain, service, data, target }),
+      states: {
+        "sensor.vgn_live_status": { state: "ok", attributes: { next_min: 7 }, last_updated: "2026-12-22T07:00:00Z" },
+        "input_select.eg_tablet_audio_mode": { state: "Auto", attributes: {} }
+      }
+    };
+    card.setConfig({
+      items: [
+        { content: "Intercom", icon: "mdi:phone", navigation_path: "/eg-dashboard/intercom", disabled: true },
+        { content: "Bus", icon: "mdi:bus", navigation_path: "/eg-dashboard/bus", entity: "sensor.vgn_live_status", attribute: "next_min", show_counter: true },
+        { content: "Cam", icon: "mdi:video", popup: { action: "fire-dom-event", browser_mod: { service: "browser_mod.popup" } } }
+      ],
+      actions: [
+        {
+          label: "Quiet",
+          icon: "mdi:weather-night",
+          color: "#a855f7",
+          tap_action: { action: "perform-action", perform_action: "schedule.toggle", target: { entity_id: "schedule.quite_time" } }
+        }
+      ]
+    });
+
+    // Disabled item must block navigation/actions
+    card._handleItemClick(card.config.items[0]);
+    assert.equal(dispatched.length, 0, "Disabled nav item must not dispatch events");
+
+    // Popup item must dispatch ll-custom without navigating
+    card._handleItemClick(card.config.items[2]);
+    assert.equal(dispatched.length, 1);
+    assert.equal(dispatched[0].type, "ll-custom");
+
+    // Render checks: disabled class, attribute counter value 7, and right-side actions rendered in values[2]
+    const rendered = card.render();
+    const itemTemplates = rendered.values[1];
+    assert.match(String(itemTemplates[0].values[1]), /disabled/);
+    assert.equal(itemTemplates[1].values[10].values[1], 7);
+    assert.ok(rendered.values[2], "Right-side actions container should render");
+
+    // Trigger action pill service call
+    card._handleActionConfig(card.config.actions[0].tap_action, card.config.actions[0].entity);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].domain, "schedule");
+    assert.equal(calls[0].service, "toggle");
+  });
+
+  it("NavigationBarCard: action pill hold_action dispatches ll-custom on contextmenu, suppresses click after hold, and cleans up timer", () => {
+    const NavCard = registry.get("navigation-bar-card");
+    const card = new NavCard();
+    const dispatched = [];
+    const calls = [];
+    card.dispatchEvent = (ev) => { dispatched.push(ev); return true; };
+    card.hass = {
+      callService: (domain, service, data, target) => calls.push({ domain, service, data, target }),
+      states: {
+        "input_select.eg_tablet_audio_mode": { state: "Auto", attributes: {} }
+      }
+    };
+    const act = {
+      entity: "input_select.eg_tablet_audio_mode",
+      label: "EG · Auto",
+      tap_action: { action: "perform-action", perform_action: "script.cycle_tablet_audio_mode", data: { floor: "eg" } },
+      hold_action: { action: "fire-dom-event", group_popup: { heading: "EG Audio & Quiet Hours", body: {} } }
+    };
+    card.setConfig({ items: [], actions: [act] });
+
+    // contextmenu fires hold_action (ll-custom) and calls preventDefault
+    let prevented = false;
+    card._handleActionContextMenu({ preventDefault: () => { prevented = true; } }, act, false);
+    assert.equal(prevented, true);
+    assert.equal(dispatched.length, 1);
+    assert.equal(dispatched[0].type, "ll-custom");
+
+    // Once hold fires, subsequent click must be suppressed without calling tap_action
+    card._actionHoldFired = true;
+    card._handleActionClick(act, act.tap_action, false);
+    assert.equal(calls.length, 0);
+    assert.equal(card._actionHoldFired, false);
+
+    // Next normal click calls tap_action
+    card._handleActionClick(act, act.tap_action, false);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].domain, "script");
+    assert.equal(calls[0].service, "cycle_tablet_audio_mode");
+
+    // disconnectedCallback clears pending _actionHoldTimer
+    card._actionHoldTimer = setTimeout(() => {}, 10000);
+    card.disconnectedCallback();
+    assert.equal(card._actionHoldTimer, null);
+  });
+
+  it("RadiatorControlCard: watches and controls heat_level, child_lock, power, and tank_full entities", () => {
+    const RadCard = registry.get("radiator-control-card");
+    const card = new RadCard();
+    const calls = [];
+    card.hass = {
+      callService: (domain, service, data) => calls.push({ domain, service, data }),
+      states: {
+        "climate.kesser_oil_radiator": { state: "heat", attributes: { temperature: 21, min_temp: 12, max_temp: 28, target_temp_step: 0.5 } },
+        "sensor.sonoff_snzb_02d_temperature": { state: "19.5", attributes: {} },
+        "input_select.washroom_control": { state: "Heating", attributes: { options: ["None", "Heating", "Dehumidify"] } },
+        "select.kesser_oil_radiator_temperature_level": { state: "medium", attributes: { options: ["low", "medium", "high"] } },
+        "switch.kesser_oil_radiator_child_lock": { state: "on", attributes: {} },
+        "sensor.dehumidifier_power_control_power": { state: "286", attributes: {} },
+        "input_boolean.dehumidifier_tank_full": { state: "on", attributes: {} }
+      }
+    };
+    card.setConfig({
+      name: "Drying Climate",
+      climate_entity: "climate.kesser_oil_radiator",
+      sensor_entity: "sensor.sonoff_snzb_02d_temperature",
+      select_entity: "input_select.washroom_control",
+      heat_level_entity: "select.kesser_oil_radiator_temperature_level",
+      child_lock_entity: "switch.kesser_oil_radiator_child_lock",
+      power_entity: "sensor.dehumidifier_power_control_power",
+      tank_full_entity: "input_boolean.dehumidifier_tank_full"
+    });
+
+    const watched = card._getWatchedEntities(card.config);
+    for (const ent of [
+      "select.kesser_oil_radiator_temperature_level",
+      "switch.kesser_oil_radiator_child_lock",
+      "sensor.dehumidifier_power_control_power",
+      "input_boolean.dehumidifier_tank_full"
+    ]) {
+      assert.ok(watched.includes(ent), `Expected watched entities to include ${ent}`);
+    }
+
+    card._selectHeatLevel("high");
+    card._toggleChildLock();
+    assert.deepEqual(calls[0], { domain: "select", service: "select_option", data: { entity_id: "select.kesser_oil_radiator_temperature_level", option: "high" } });
+    assert.deepEqual(calls[1], { domain: "switch", service: "toggle", data: { entity_id: "switch.kesser_oil_radiator_child_lock" } });
+
+    const renderedHeat = card.render();
+    assert.ok(renderedHeat, "Heating mode with extras should render");
+    card.hass.states["input_select.washroom_control"].state = "Dehumidify";
+    const renderedDehum = card.render();
+    assert.ok(renderedDehum, "Dehumidify mode with power & tank full should render");
+  });
+
+  it("FloorplanSvgCard: supports robot room selection, Select All/Clear, readonly lock, safety rain guard, and climate overlay", () => {
+    const FpCard = registry.get("floorplan-svg-card");
+    const card = new FpCard();
+    const calls = [];
+    card.hass = {
+      callService: (domain, service, data) => calls.push({ domain, service, data }),
+      states: {
+        "input_text.eg_rooms_to_clean": { state: "[]" },
+        "binary_sensor.eg_cleaning_robot_eg_robot_cleaning": { state: "off" },
+        "input_number.eg_currently_cleaned": { state: "0" },
+        "weather.forecast_home": { state: "rainy" },
+        "binary_sensor.second_floor_livingroom": { state: "on" },
+        "climate.room_living": { state: "heat", attributes: { current_temperature: 21.4, temperature: 21.5 } }
+      }
+    };
+    card.setConfig({
+      mode: "robot",
+      floor: "EG",
+      output_entity: "input_text.eg_rooms_to_clean",
+      currently_cleaning_entity: "input_number.eg_currently_cleaned",
+      readonly_entity: "binary_sensor.eg_cleaning_robot_eg_robot_cleaning",
+      show_toggle: true,
+      room_map: { living: 1, dining: 2, office: 3 }
+    });
+
+    card._toggleRoom("living");
+    assert.deepEqual(calls[0], { domain: "input_text", service: "set_value", data: { entity_id: "input_text.eg_rooms_to_clean", value: "[1]" } });
+
+    card._toggleAllRooms();
+    assert.equal(calls.length, 2);
+
+    // Readonly lock must block edits
+    card.hass.states["binary_sensor.eg_cleaning_robot_eg_robot_cleaning"].state = "on";
+    card._toggleRoom("dining");
+    assert.equal(calls.length, 2, "Readonly robot state must block room toggling");
+
+    // Safety mode + OG2 Rain Guard
+    card.setConfig({ mode: "safety", floor: "OG2", weather_entity: "weather.forecast_home" });
+    const safetyRender = card.render();
+    assert.ok(safetyRender);
+    const rainCheck = card._evalMarkerState({ id: "o2-win-kids", kind: "opening", roof: true, entity: "binary_sensor.second_floor_livingroom" }, true);
+    assert.equal(rainCheck.level, "danger");
+
+    // Climate mode
+    card.setConfig({ mode: "climate", floor: "EG", climate_entities: { living: "climate.room_living" } });
+    assert.ok(card.render());
+  });
+
+  it("VacuumSelectCard: honors vacuum_only flag", () => {
+    const VacCard = registry.get("vacuum-select-card");
+    const card = new VacCard();
+    card.hass = {
+      states: {
+        "vacuum.ug_robot": { state: "docked", attributes: { selected_map: "UG", rooms: { UG: [{ id: 1, name: "Cellar 1" }] } } },
+        "input_text.ug_rooms": { state: "[]" }
+      }
+    };
+    card.setConfig({ vacuum_entity: "vacuum.ug_robot", output_entity: "input_text.ug_rooms", vacuum_only: true });
+    const rendered = card.render();
+    assert.ok(rendered);
+    assert.equal(card.config.vacuum_only, true);
+  });
+
+  it("Audit Fixes: SVG namespace wrappers, unbound safety markers, unmapped room guard, and tank reset action", () => {
+    const FpCard = registry.get("floorplan-svg-card");
+    const fp = new FpCard();
+    const calls = [];
+    fp.hass = {
+      callService: (domain, service, data) => calls.push({ domain, service, data }),
+      states: {
+        "input_text.og1_rooms_to_clean": { state: "[]" },
+        "input_number.og1_currently_cleaned": { state: "0.0" },
+        "sensor.xsense_safety_issues": { state: "1", attributes: { severity: "alarm", active_alarms: ["OG1 Smoke"] } }
+      }
+    };
+    // Lowercase floor must normalize cleanly; unmapped 'bath' must be non-cleanable
+    fp.setConfig({
+      mode: "robot",
+      floor: "og1",
+      output_entity: "input_text.og1_rooms_to_clean",
+      currently_cleaning_entity: "input_number.og1_currently_cleaned",
+      room_map: { bedroom: 1, living: 2, kitchen: 3, cleaning: 4, hall: 6, toilet: 7, guest: 9 }
+    });
+    assert.equal(fp.config.floor, "OG1");
+    fp._toggleRoom("bath");
+    assert.equal(calls.length, 0, "Unmapped OG1 bath must not write 'bath' into output_entity");
+    fp._toggleRoom("alcove");
+    assert.equal(calls.length, 1, "Tapping alcove linked to hall must toggle hall segment 6");
+    assert.equal(calls[0].data.value, "[6]");
+
+    // Every mapped room fragment must start with <svg overflow="visible"> for browser SVG namespace
+    const svgOut = fp._renderSvg(fp.constructor ? { ...fp.config, ...{ label: "OG1", dock: { x: 254, y: 112, room: "Kids" }, rooms: [{ id: "living", name: "Living", x: 12, y: 12, w: 100, h: 80 }], markers: [] } } : null, false, []);
+    assert.match(svgOut.values[1][0].strings[0], /<svg overflow="visible">/);
+
+    // Unbound smoke marker must return 'muted' / 'Unassigned', NEVER 'ok'
+    fp.setConfig({ mode: "safety", floor: "OG2" });
+    const unboundSmoke = fp._evalMarkerState({ id: "o2-smoke-liv", kind: "smoke", label: "OG2 Living Smoke" }, false);
+    assert.equal(unboundSmoke.level, "muted");
+    assert.equal(unboundSmoke.text, "Unassigned");
+
+    // Bound smoke marker must reflect live off/on states
+    fp.setConfig({ mode: "safety", floor: "EG" });
+    fp.hass.states["binary_sensor.smoke_alarm_sbs5015498072_00000001_smoke_status"] = { state: "off" };
+    const boundOff = fp._evalMarkerState({ id: "eg-smoke-hal", kind: "smoke", label: "EG Hall Smoke", entity: "binary_sensor.smoke_alarm_sbs5015498072_00000001_smoke_status" }, false);
+    assert.equal(boundOff.level, "ok");
+    fp.hass.states["binary_sensor.smoke_alarm_sbs5015498072_00000001_smoke_status"] = { state: "on" };
+    const boundOn = fp._evalMarkerState({ id: "eg-smoke-hal", kind: "smoke", label: "EG Hall Smoke", entity: "binary_sensor.smoke_alarm_sbs5015498072_00000001_smoke_status" }, false);
+    assert.equal(boundOn.level, "danger");
+
+    // X-Sense sibling health warnings must light up the map marker & floor tab in amber
+    const sfx = "binary_sensor.smoke_alarm_sbs5015498072_00000001";
+    fp.hass.states[`${sfx}_smoke_status`] = { state: "off" };
+    fp.hass.states[`${sfx}_online_status`] = { state: "on" };
+    fp.hass.states[`${sfx}_battery_status`] = { state: "on" };
+    fp.hass.states[`${sfx}_smoke_fault_status`] = { state: "off" };
+    fp.hass.states[`${sfx}_end_of_life`] = { state: "off" };
+    const smokeMarker = { id: "eg-smoke-hal", kind: "smoke", label: "EG Hall Smoke", entity: `${sfx}_smoke_status` };
+    assert.deepEqual(fp._evalMarkerState(smokeMarker, false), { active: true, level: "amber", text: "Low Battery" });
+    fp.hass.states["sensor.xsense_safety_issues"] = { state: "0", attributes: { severity: "ok", active_alarms: [] } };
+    assert.equal(fp._getFloorAlertLevel("EG", false), "amber");
+
+    fp.hass.states[`${sfx}_smoke_fault_status`] = { state: "on" };
+    assert.equal(fp._evalMarkerState(smokeMarker, false).text, "Fault");
+    fp.hass.states[`${sfx}_end_of_life`] = { state: "on" };
+    assert.equal(fp._evalMarkerState(smokeMarker, false).text, "End of Life");
+    fp.hass.states[`${sfx}_online_status`] = { state: "off" };
+    assert.equal(fp._evalMarkerState(smokeMarker, false).text, "Offline");
+
+    // Climate markers (EG Living + EG Stairs) render as pills with zone severity, never triggering floor safety dots
+    fp.hass.states["sensor.eg_temparature_sensor_temperature"] = { state: "21.4" };
+    fp.hass.states["sensor.eg_temparature_sensor_humidity"] = { state: "42" };
+    fp.hass.states["sensor.stairwell_temperature_sensor_temperature"] = { state: "12.4" };
+    fp.hass.states["sensor.stairwell_temperature_sensor_humidity"] = { state: "62.3" };
+    const egClimOk = fp._evalMarkerState({ id: "eg-clim", kind: "climate", zone: "living", tempEntity: "sensor.eg_temparature_sensor_temperature", humEntity: "sensor.eg_temparature_sensor_humidity" }, false);
+    assert.equal(egClimOk.level, "sky");
+    assert.equal(egClimOk.text, "21.4° · 42%");
+    const egStairsWarn = fp._evalMarkerState({ id: "eg-clim-st", kind: "climate", zone: "stairs", tempEntity: "sensor.stairwell_temperature_sensor_temperature", humEntity: "sensor.stairwell_temperature_sensor_humidity" }, false);
+    assert.equal(egStairsWarn.level, "amber");
+    assert.equal(egStairsWarn.active, false);
+    assert.equal(egStairsWarn.text, "12.4° · 62%");
+    const climSvg = fp._renderSvg({
+      label: "EG", dock: { x: 254, y: 112, room: "Office" }, rooms: [],
+      markers: [{ id: "eg-clim-st", kind: "climate", zone: "stairs", x: 349, y: 256, tempEntity: "sensor.stairwell_temperature_sensor_temperature", humEntity: "sensor.stairwell_temperature_sensor_humidity" }]
+    }, false, [{ id: "eg-clim-st", kind: "climate", zone: "stairs", x: 349, y: 256, tempEntity: "sensor.stairwell_temperature_sensor_temperature", humEntity: "sensor.stairwell_temperature_sensor_humidity" }]);
+    assert.match(climSvg.values[3][0].strings.join(""), /<rect/);
+
+    // Type-coded healthy visuals + warning/alarm/unassigned overrides
+    assert.deepEqual(fp._getMarkerVisual({ kind: "smoke" }, { level: "ok" }), { color: "#10b981", shape: "circle", glyph: "S", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "co" }, { level: "ok" }), { color: "#a855f7", shape: "diamond", glyph: "CO", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "leak" }, { level: "ok" }), { color: "#06b6d4", shape: "circle", glyph: "W", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "opening", roof: false }, { level: "ok" }), { color: "#3b82f6", shape: "square", glyph: "D", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "opening", roof: true }, { level: "ok" }), { color: "#3b82f6", shape: "square", glyph: "R", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "smoke" }, { level: "amber" }), { color: "#f59e0b", shape: "circle", glyph: "S", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "co" }, { level: "danger" }), { color: "#ef4444", shape: "diamond", glyph: "CO", dashed: false });
+    assert.deepEqual(fp._getMarkerVisual({ kind: "smoke" }, { level: "muted" }), { color: "#64748b", shape: "circle", glyph: "S", dashed: true });
+
+    // RadiatorControlCard _markTankEmptied calls script.dehumidifier_mark_emptied
+    const RadCard = registry.get("radiator-control-card");
+    const rad = new RadCard();
+    const radCalls = [];
+    rad.hass = {
+      callService: (d, s, data) => radCalls.push({ d, s, data }),
+      states: {
+        "climate.kesser_oil_radiator": { state: "off", attributes: { temperature: 20 } },
+        "input_boolean.dehumidifier_tank_full": { state: "on" },
+        "script.dehumidifier_mark_emptied": { state: "off" }
+      }
+    };
+    rad.setConfig({ climate_entity: "climate.kesser_oil_radiator", tank_full_entity: "input_boolean.dehumidifier_tank_full" });
+    rad._markTankEmptied();
+    assert.equal(radCalls.length, 1);
+    assert.equal(radCalls[0].d, "script");
+    assert.equal(radCalls[0].s, "dehumidifier_mark_emptied");
+  });
+
+  it("IconCardFeature: omits inline --mdc-icon-size when size is unset so parent badges can inherit size", () => {
+    const IconFeature = registry.get("icon-card-feature");
+    const feat = new IconFeature();
+    feat.hass = {
+      states: {
+        "sensor.main_door_battery": { state: "82", attributes: {} }
+      }
+    };
+
+    // Unset size -> must NOT emit inline --mdc-icon-size
+    feat.setConfig({ type: "custom:icon-card-feature", icon: "mdi:battery", entity: "sensor.main_door_battery" });
+    const tplUnset = feat.render();
+    assert.doesNotMatch(String(tplUnset.values[2]), /--mdc-icon-size/);
+
+    // Empty string size -> must NOT emit inline --mdc-icon-size
+    feat.setConfig({ type: "custom:icon-card-feature", icon: "mdi:battery", entity: "sensor.main_door_battery", size: "  " });
+    const tplEmpty = feat.render();
+    assert.doesNotMatch(String(tplEmpty.values[2]), /--mdc-icon-size/);
+
+    // Explicit string size -> emits exact value
+    feat.setConfig({ type: "custom:icon-card-feature", icon: "mdi:battery", entity: "sensor.main_door_battery", size: "20px" });
+    const tplPx = feat.render();
+    assert.match(String(tplPx.values[2]), /--mdc-icon-size:\s*20px;/);
+
+    // Explicit numeric size -> appends px
+    feat.setConfig({ type: "custom:icon-card-feature", icon: "mdi:battery", entity: "sensor.main_door_battery", size: 20 });
+    const tplNum = feat.render();
+    assert.match(String(tplNum.values[2]), /--mdc-icon-size:\s*20px;/);
   });
 });

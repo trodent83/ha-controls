@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.29";
+const VERSION = "1.0.34";
 
 /**
  * CalendarListCardEditor
@@ -73,6 +73,7 @@ class CalendarListCardEditor extends HAControlBase {
       "icon",
       "max_days",
       "max_items",
+      "max_height",
       "start_date",
       "show_due_date",
       "show_description",
@@ -288,6 +289,7 @@ class CalendarListCardEditor extends HAControlBase {
     addIfDiff("icon", "mdi:calendar-multiselect");
     if (this._config.max_days !== undefined) cleaned.max_days = this._config.max_days;
     if (this._config.max_items !== undefined) cleaned.max_items = this._config.max_items;
+    if (this._config.max_height !== undefined) cleaned.max_height = this._config.max_height;
 
     addIfDiff("show_due_date", true);
     addIfDiff("show_description", false);

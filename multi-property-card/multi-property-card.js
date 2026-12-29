@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.46';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.47';
 
 /**
  * MultiPropertyCard

@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.21';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.23';
 
 /**
  * FitGridLayout

@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.1';
 
 /**
  * VacuumSelectCardEditor
@@ -59,13 +59,7 @@ class VacuumSelectCardEditor extends HAControlBase {
    * @param {Object} config - The raw configuration schema from Lovelace dashboard
    */
   setConfig(config) {
-    this._config = {
-      columns: 4,      // Default column count
-      show_toggle: true, // Forces the editor switch to 'On' initially
-      sort_by_sequence: true, // Sort rooms by sequence by default
-      rooms: {},       // Ensure rooms object exists
-      ...config
-    };
+    this._config = { ...config };
 
     const knownKeys = [
       "vacuum_entity",
@@ -79,6 +73,7 @@ class VacuumSelectCardEditor extends HAControlBase {
       "columns",
       "show_toggle",
       "sort_by_sequence",
+      "vacuum_only",
       "selection_color",
       "selection_foreground",
       "rooms"
@@ -136,7 +131,8 @@ class VacuumSelectCardEditor extends HAControlBase {
         type: "grid",
         schema: [
           { name: "show_toggle", label: this._localize('show_toggle_all'), selector: { boolean: {} } },
-          { name: "sort_by_sequence", label: this._localize('sort_by_sequence'), selector: { boolean: {} } }
+          { name: "sort_by_sequence", label: this._localize('sort_by_sequence'), selector: { boolean: {} } },
+          { name: "vacuum_only", label: "Vacuum Only (Hide Mop Controls)", selector: { boolean: {} } }
         ]
       },
       {
@@ -229,6 +225,7 @@ class VacuumSelectCardEditor extends HAControlBase {
     addIfDiff("columns", 4);
     addIfDiff("show_toggle", true);
     addIfDiff("sort_by_sequence", true);
+    addIfDiff("vacuum_only", false);
     if (this._config.selection_color !== undefined) cleaned.selection_color = this._config.selection_color;
     if (this._config.selection_foreground !== undefined) cleaned.selection_foreground = this._config.selection_foreground;
 
@@ -277,6 +274,15 @@ class VacuumSelectCardEditor extends HAControlBase {
     const currentMap = vacuum?.attributes?.selected_map;
     const roomsData = vacuum?.attributes?.rooms?.[currentMap] || [];
 
+    const formData = {
+      columns: 4,
+      show_toggle: true,
+      sort_by_sequence: true,
+      vacuum_only: false,
+      rooms: {},
+      ...this._config
+    };
+
     return html`
       ${this.renderStyle('vacuum-select-card-editor.css')}
       ${this.renderConfigValidationWarning()}
@@ -299,7 +305,7 @@ class VacuumSelectCardEditor extends HAControlBase {
       ${this._activeTab === 'general' ? html`
         <ha-form
           .hass=${this.hass}
-          .data=${this._config}
+          .data=${formData}
           .schema=${this._baseSchema()}
           .computeLabel=${(s) => s.label || s.name}
           @value-changed=${this._valueChanged}
@@ -312,7 +318,7 @@ class VacuumSelectCardEditor extends HAControlBase {
         ` : html`
           <ha-form
             .hass=${this.hass}
-            .data=${this._config}
+            .data=${formData}
             .schema=${this._roomsSchema()}
             .computeLabel=${(s) => s.label || s.name}
             @value-changed=${this._valueChanged}
@@ -349,12 +355,16 @@ class VacuumSelectCardEditor extends HAControlBase {
    * @private
    */
   _valueChanged(ev) {
-    const event = new CustomEvent("config-changed", {
-      detail: { config: ev.detail.value },
-      bubbles: true,
-      composed: true,
-    });
-    this.dispatchEvent(event);
+    const formVal = ev.detail.value || {};
+    const activeSchema = this._activeTab === 'rooms' ? this._roomsSchema() : this._baseSchema();
+    const schemaNames = new Set(activeSchema.map(s => s.name));
+    const next = {};
+    for (const [k, v] of Object.entries(this._config || {})) {
+      if (!schemaNames.has(k)) next[k] = v;
+    }
+    Object.assign(next, formVal);
+    this._config = next;
+    this._fireConfigChanged();
   }
 }
 

@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.39';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.42';
 
 import { Task } from "../utilities/task/task-dto-task.js?v=1.0.22";
 import { Day } from "../utilities/task/task-dto-day.js?v=1.0.22";
@@ -362,6 +362,9 @@ class TaskListCard extends HAControlBase {
     let lastDate = null;
     const groups = this._groups || [];
     const isLoading = !!this._processing;
+    const maxHeight = typeof this.config.max_height === 'number'
+      ? `${this.config.max_height}px`
+      : (this.config.max_height || '');
 
     return html`
       ${this.renderStyle('task-list-card.css')}
@@ -375,7 +378,7 @@ class TaskListCard extends HAControlBase {
           </div>
         ` : ""}
         <div class="task-list-wrapper">
-          <div class="task-list">
+          <div class="task-list ${maxHeight ? 'scrollable' : ''}" style="${maxHeight ? `max-height: ${maxHeight};` : ''}">
             ${groups.map((group) => {
       if (!group.isVisible) return html``;
       const taskDate = group.date;

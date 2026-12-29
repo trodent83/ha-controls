@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.1';
 
 /**
  * VacuumSelectCard
@@ -69,10 +69,11 @@ class VacuumSelectCard extends HAControlBase {
     // Fetch the entity tracking the active room
     const cleaningStatusEntity = this.config.currently_cleaning_entity ? this.hass.states[this.config.currently_cleaning_entity] : null;
 
-    // Convert state like "4.0" to integer 4
-    const currentRoomBeingCleaned = cleaningStatusEntity && cleaningStatusEntity.state !== 'unknown' && cleaningStatusEntity.state !== 'unavailable'
+    // Convert state like "4.0" to integer 4 (ignore 0 / "0.0" / NaN)
+    const parsedActive = cleaningStatusEntity && !['unknown', 'unavailable', 'none'].includes(cleaningStatusEntity.state)
       ? Math.floor(parseFloat(cleaningStatusEntity.state))
-      : null;
+      : NaN;
+    const currentRoomBeingCleaned = !isNaN(parsedActive) && parsedActive > 0 ? parsedActive : null;
 
     if (!vacuum || !output) return this.renderError(this._localize('missing_entities'));
 
@@ -95,22 +96,24 @@ class VacuumSelectCard extends HAControlBase {
 
     let selectedRooms = [];
     try { selectedRooms = JSON.parse(output.state || "[]"); } catch (e) { selectedRooms = []; }
+    const selectedSet = new Set((Array.isArray(selectedRooms) ? selectedRooms : []).map(x => String(x)));
 
-    const allVisibleSelected = rooms.length > 0 && rooms.every(r => selectedRooms.includes(r.id));
+    const allVisibleSelected = rooms.length > 0 && rooms.every(r => selectedSet.has(String(r.id)));
 
     const isMarkingEnabled = this.config.mark_active_room && this.hass.states[this.config.mark_active_room]?.state === 'on';
 
     return html`
       ${this.renderStyle('vacuum-select-card.css')}
-      <div class="container ${isReadonly ? 'readonly' : ''}" 
+      <div class="container ${isReadonly ? 'readonly' : ''} ${this.config.vacuum_only ? 'vacuum-only' : ''}" 
           style="--grid-columns: ${this.config.columns || 4}; 
                   --selection-color: ${this.config.selection_color || 'var(--primary-color)'}; 
                   --selection-foreground: ${this.config.selection_foreground || 'white'};
-                  --cleaning-blink-color: ${this.config.mark_animation_background || '#4CAF50'};">
-        
+                  --cleaning-blink-color: ${this.config.mark_animation_background || '#4CAF50'};"
+          data-vacuum-only="${this.config.vacuum_only ? 'true' : 'false'}">
+        ${this.config.vacuum_only ? html`<div class="vacuum-only-pill">Vacuum Only</div>` : ''}
         <div class="room-grid">
           ${rooms.map(room => {
-      const isSelected = selectedRooms.includes(room.id);
+      const isSelected = selectedSet.has(String(room.id));
       const customConfig = this.config.rooms?.[room.id] || {};
 
       const roomIdInt = Math.floor(parseFloat(room.id));
@@ -170,7 +173,8 @@ class VacuumSelectCard extends HAControlBase {
    * @protected
    */
   _toggleAll(rooms, selectedRooms, cleanSequence) {
-    const allVisibleSelected = rooms.length > 0 && rooms.every(r => selectedRooms.includes(r.id));
+    const selectedSet = new Set((Array.isArray(selectedRooms) ? selectedRooms : []).map(x => String(x)));
+    const allVisibleSelected = rooms.length > 0 && rooms.every(r => selectedSet.has(String(r.id)));
 
     let newSelection = [];
 
@@ -204,8 +208,9 @@ class VacuumSelectCard extends HAControlBase {
    * @protected
    */
   _toggleRoom(roomId, selectedRooms, cleanSequence) {
-    let newSelection = selectedRooms.includes(roomId)
-      ? selectedRooms.filter(id => id !== roomId)
+    const hasRoom = selectedRooms.some(id => String(id) === String(roomId));
+    let newSelection = hasRoom
+      ? selectedRooms.filter(id => String(id) !== String(roomId))
       : [...selectedRooms, roomId];
 
     // Sort selection according to the custom active_segments sequence
@@ -243,7 +248,8 @@ class VacuumSelectCard extends HAControlBase {
       currently_cleaning_entity: "sensor.vacuum_active_room",
       columns: 4,
       show_toggle: true,
-      sort_by_sequence: true
+      sort_by_sequence: true,
+      vacuum_only: false
     };
   }
 
@@ -265,6 +271,7 @@ class VacuumSelectCard extends HAControlBase {
       columns: 4,
       show_toggle: true,
       sort_by_sequence: true,
+      vacuum_only: false,
       ...config
     };
   }

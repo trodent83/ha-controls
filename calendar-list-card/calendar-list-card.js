@@ -6,7 +6,7 @@ import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.34';
 
 /**
  * CalendarListCard
@@ -582,6 +582,9 @@ class CalendarListCard extends HAControlBase {
     if (this.config.max_items !== undefined && this.config.max_items !== null && this.config.max_items !== '') {
       events = events.slice(0, parseInt(this.config.max_items));
     }
+    const maxHeight = typeof this.config.max_height === 'number'
+      ? `${this.config.max_height}px`
+      : (this.config.max_height || '');
 
     return html`
       ${this.renderStyle('calendar-list-card.css')}
@@ -597,7 +600,7 @@ class CalendarListCard extends HAControlBase {
         ` : ""}
         
         <div class="event-list-wrapper">
-          <div class="event-list">
+          <div class="event-list ${maxHeight ? 'scrollable' : ''}" style="${maxHeight ? `max-height: ${maxHeight};` : ''}">
             ${events.map((event) => {
       const currentDate = event.start;
       const previousDate = lastDate;

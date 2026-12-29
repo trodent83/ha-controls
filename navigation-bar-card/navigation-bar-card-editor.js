@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.10';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
 
 /**
  * NavigationBarCardEditor
@@ -49,11 +49,13 @@ class NavigationBarCardEditor extends HAControlBase {
   setConfig(config) {
     this._config = {
       items: [],
+      actions: [],
       ...config
     };
 
     const knownKeys = [
-      "items"
+      "items",
+      "actions"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -247,7 +249,12 @@ class NavigationBarCardEditor extends HAControlBase {
         if (item.icon !== undefined) i.icon = item.icon;
         if (item.navigation_path !== undefined) i.navigation_path = item.navigation_path;
         if (item.entity !== undefined) i.entity = item.entity;
+        if (item.attribute !== undefined) i.attribute = item.attribute;
+        if (item.disabled !== undefined) i.disabled = item.disabled;
+        if (item.popup !== undefined) i.popup = item.popup;
+        if (item.tap_action !== undefined) i.tap_action = item.tap_action;
         if (item.show_counter !== undefined) i.show_counter = item.show_counter;
+        if (item.show_zero_counter !== undefined) i.show_zero_counter = item.show_zero_counter;
         if (item.color !== undefined) i.color = item.color;
         if (item.max_days !== undefined) i.max_days = item.max_days;
         if (item.max_items !== undefined) i.max_items = item.max_items;
@@ -269,14 +276,20 @@ class NavigationBarCardEditor extends HAControlBase {
             const th = {};
             if (t.value !== undefined) th.value = t.value;
             if (t.entity !== undefined) th.entity = t.entity;
+            if (t.attribute !== undefined) th.attribute = t.attribute;
             if (t.color !== undefined) th.color = t.color;
             if (t.icon !== undefined) th.icon = t.icon;
             if (t.animation !== undefined) th.animation = t.animation;
+            if (t.label !== undefined) th.label = t.label;
             return th;
           });
         }
         return i;
       });
+    }
+
+    if (this._config.actions && Array.isArray(this._config.actions)) {
+      cleaned.actions = this._config.actions.map(act => ({ ...act }));
     }
 
     this._preserveStandardKeys(this._config, cleaned);

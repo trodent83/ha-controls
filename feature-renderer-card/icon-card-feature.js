@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.3";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.4";
 
 /**
  * IconCardFeature
@@ -187,12 +187,15 @@ class IconCardFeature extends HAControlThresholdBase {
       finalAnim = this.config.animation || '';
     }
 
-    // 4. Sizing
-    const rawSize = this.config.size || "24px";
-    const size = isNaN(rawSize) ? rawSize : `${rawSize}px`;
+    // 4. Sizing (only emit inline --mdc-icon-size when explicitly configured so parent cards like room-status-card badges can inherit their own size)
+    const rawSize = this.config.size;
+    const hasExplicitSize = rawSize !== undefined && rawSize !== null && String(rawSize).trim() !== "";
+    const sizeRule = hasExplicitSize
+      ? `--mdc-icon-size: ${isNaN(rawSize) ? rawSize : `${rawSize}px`};`
+      : "";
 
     const style = `
-      --mdc-icon-size: ${size};
+      ${sizeRule}
       color: ${finalColor};
     `;
 

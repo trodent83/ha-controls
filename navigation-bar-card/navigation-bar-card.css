@@ -1,19 +1,30 @@
 /* ==========================================================================
-   NAVIGATION BAR CARD STYLESHEET
-   Styles the capsule links, active tab highlights, counter bubbles, and animation overlays.
+   NAVIGATION BAR CARD STYLESHEET (Studio Slate — Zero Blur)
+   Recessed capsule well, glowing active underline, disabled future slots,
+   vivid colored icons, and right-aligned clickable action/status pills.
    ========================================================================== */
 
-/* Outer bar wrapper */
 .nav-bar-container {
   display: flex;
   flex-direction: row;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 4px 16px;
+  padding: 4px 12px;
   box-sizing: border-box;
   background: none !important;
+}
+
+.nav-items-well {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--ss-surface-muted, #0f172a);
+  border: 1px solid var(--ss-border, #263248);
+  margin: 0 auto;
 }
 
 /* Individual navigation link capsule */
@@ -21,49 +32,72 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 20px;
-  background: rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.05);
-  border: 1px solid rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.08);
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.25s ease-in-out;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
   user-select: none;
   position: relative;
   box-sizing: border-box;
+  white-space: nowrap;
 }
 
-.nav-item:hover {
-  background: rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.09) !important;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+.nav-item:hover:not(.disabled) {
+  background: var(--ss-surface-elevated, #172033);
+  border-color: var(--ss-border, #263248);
 }
 
-.nav-item:active {
-  transform: translateY(0);
+.nav-item.active {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.11));
+  border-color: var(--ss-sky-border, rgba(56, 189, 248, 0.55));
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.nav-item.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+}
+
+.nav-item.disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  pointer-events: none;
+  color: var(--ss-text-soft, #64748b);
 }
 
 /* Label text styles */
 .nav-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--primary-text-color);
-  transition: color 0.25s ease-in-out;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary-text-color, #e2e8f0);
+  transition: color 140ms ease;
 }
 
 /* Material Design Icon settings */
 ha-icon {
   --mdc-icon-size: 18px;
-  color: var(--secondary-text-color);
-  transition: color 0.25s ease-in-out;
+  color: var(--secondary-text-color, #94a3b8);
+  transition: color 140ms ease;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
 }
 
-/* Active tab text highlighting */
+.nav-item.active ha-icon {
+  color: var(--primary-color, #38bdf8) !important;
+}
+
 .nav-item.active .nav-label {
-  color: var(--primary-color) !important;
-  font-weight: 600;
+  color: var(--light-primary-color, #bae6fd) !important;
+  font-weight: 700;
 }
 
 /* Notification counter circle */
@@ -71,17 +105,58 @@ ha-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--error-color, #db4437);
-  color: white;
+  background-color: var(--error-color, #ef4444);
+  color: #fff;
   font-size: 10px;
-  font-weight: bold;
-  height: 16px;
-  min-width: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
+  font-weight: 700;
+  height: 17px;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
   box-sizing: border-box;
   margin-left: 2px;
   line-height: 1;
+}
+
+/* Right-side clickable status / action pills */
+.nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.nav-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  border: 1px solid var(--ss-border, #263248);
+  background: var(--ss-surface-elevated, #172033);
+  color: var(--primary-text-color, #e2e8f0);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.nav-action-pill:hover:not(:disabled) {
+  background: var(--ss-surface-hover, #1e293b);
+  border-color: var(--primary-color, #38bdf8);
+}
+
+.nav-action-pill:disabled,
+.nav-action-pill.disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.nav-action-pill ha-icon {
+  --mdc-icon-size: 15px;
 }
 
 /* Alert Blinking Keyframe and Animation class */
