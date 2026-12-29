@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.23';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.24';
 
 /**
  * FitGridLayout
@@ -506,18 +506,25 @@ export class FitGridLayout extends HAControlBase {
 
     wrappers.forEach((w) => {
       const wTop = w.offsetTop;
-      let maxCardHeight = Math.max(w.offsetHeight || 0, w.scrollHeight || 0);
+      const isScrollable = Boolean(w.classList && w.classList.contains("is-scrollable"));
+      let maxCardHeight = 0;
 
-      const card = w.firstElementChild;
-      if (card) {
-        const cHeight = Math.max(card.offsetHeight || 0, card.scrollHeight || 0);
-        maxCardHeight = Math.max(maxCardHeight, cHeight);
+      if (isScrollable) {
+        maxCardHeight = w.offsetHeight || 0;
+      } else {
+        maxCardHeight = Math.max(w.offsetHeight || 0, w.scrollHeight || 0);
 
-        if (card.shadowRoot) {
-          Array.from(card.shadowRoot.children).forEach((sChild) => {
-            const sHeight = Math.max(sChild.offsetHeight || 0, sChild.scrollHeight || 0);
-            maxCardHeight = Math.max(maxCardHeight, sHeight);
-          });
+        const card = w.firstElementChild;
+        if (card) {
+          const cHeight = Math.max(card.offsetHeight || 0, card.scrollHeight || 0);
+          maxCardHeight = Math.max(maxCardHeight, cHeight);
+
+          if (card.shadowRoot) {
+            Array.from(card.shadowRoot.children).forEach((sChild) => {
+              const sHeight = Math.max(sChild.offsetHeight || 0, sChild.scrollHeight || 0);
+              maxCardHeight = Math.max(maxCardHeight, sHeight);
+            });
+          }
         }
       }
 
@@ -681,18 +688,22 @@ export class FitGridLayout extends HAControlBase {
       const placeSelf = viewLayout['place-self'] || viewLayout.place_self || viewLayout.placeSelf || '';
       const alignSelf = viewLayout['align-self'] || viewLayout.align_self || viewLayout.alignSelf || '';
       const justifySelf = viewLayout['justify-self'] || viewLayout.justify_self || viewLayout.justifySelf || '';
+      const isScrollable = viewLayout.scrollable === true;
+      const maxHeight = viewLayout['max-height'] || viewLayout.max_height || viewLayout.maxHeight || '';
 
       const style = `
             ${gridArea ? `grid-area: ${gridArea};` : ''}
             ${placeSelf ? `place-self: ${placeSelf};` : ''}
             ${alignSelf ? `align-self: ${alignSelf};` : ''}
             ${justifySelf ? `justify-self: ${justifySelf};` : ''}
+            ${maxHeight ? `max-height: ${maxHeight};` : ''}
+            ${isScrollable ? 'overflow-y: auto; overflow-x: hidden; min-height: 0;' : ''}
             width: 100%;
             height: 100%;
             box-sizing: border-box;
           `;
       return html`
-            <div class="grid-item-wrapper" style="${style}">
+            <div class="grid-item-wrapper ${isScrollable ? 'is-scrollable' : ''}" style="${style}">
               ${card}
             </div>
           `;

@@ -1,124 +1,150 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.8';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.9';
 
 /**
- * Normalized architectural dark-slate floorplan geometry (12.235 m x 10.235 m, English, NO Garage).
- * Shared room coordinates mirror the house drawings across EG, OG1, OG2, and UG.
+ * Pure single-path SVG icon definitions (24x24 viewBox, stroke-only) so room icons render
+ * cleanly inside the SVG namespace without nested html() calls or raw HTML interpolation.
+ */
+const ROOM_ICON_PATHS = {
+  sofa:      "M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4M2 11a2 2 0 0 1 2 2v4h16v-4a2 2 0 0 1 4 0v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5a2 2 0 0 1 0-2z",
+  terrace:   "M12 3L3 10h18L12 3zM12 10v11M4 21h16",
+  desk:      "M4.5 4h15A1.5 1.5 0 0 1 21 5.5v7A1.5 1.5 0 0 1 19.5 14h-15A1.5 1.5 0 0 1 3 12.5v-7A1.5 1.5 0 0 1 4.5 4zM8 18h8M12 14v4",
+  bed:       "M2 4v16M2 14h20M22 10v10M6 14v-3a2 2 0 0 1 2-2h10a4 4 0 0 1 4 4v1M5.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
+  dining:    "M4 9h16a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1zM6 12v7M18 12v7M9 5v4M15 5v4",
+  hall:      "M4 21V5l8-2 8 2v16M9 21V9h6v12",
+  utensils:  "M4 3v7a3 3 0 0 0 3 3v8M7 3v7M10 3v7a3 3 0 0 1-3 3M17 3v18M17 3c2 0 3 2.5 3 6s-1 5-3 5",
+  bath:      "M4 12h16v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-4zM6 12V6a2 2 0 0 1 4 0",
+  toilet:    "M7 3h6v8H7zM5 11h14v2a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6v-2zM9 19v2h6v-2",
+  stairs:    "M3 20h4v-4h4v-4h4V8h4V4h2",
+  kids:      "M9 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M6 20v-2a6 6 0 0 1 12 0v2",
+  tank:      "M7 6h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zM4 12h16M12 6V3",
+  flame:     "M12 2c.5 4-4 6-4 10a4 4 0 0 0 8 0c0-2-1-3.5-2-5 0 2-1.5 3-2 3 1-2.5 1.5-5 0-8z",
+  wrench:    "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+  bolt:      "M13 2L3 14h8l-1 8 10-12h-8l1-8z",
+  shirt:     "M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z",
+  washer:    "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 7.5h16M8 14a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M10 14c1-1.2 3-1.2 4 0",
+  box:       "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96L12 12.01l8.73-5.05M12 22.08V12",
+  waterPipe: "M3 10h10a4 4 0 0 1 4 4v7M3 14h10M15.5 14a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0"
+};
+
+/**
+ * Normalized architectural dark-slate floorplan geometry (420x320, 12.235 m x 10.235 m, English, NO Garage).
+ * Exact coordinates match studio_slate_demo_renders.html while keeping semantic room IDs intact.
  */
 const FLOOR_PLANS = {
   EG: {
     label: "EG",
-    dock: { roomId: "office", room: "Office", x: 208, y: 78, future: false },
+    dock: { roomId: "office", room: "Office", x: 175, y: 59, future: false },
     rooms: [
-      { id: "living",  name: "Living",   x: 12,  y: 12,  w: 178, h: 124 },
-      { id: "terrace", name: "Terrace",  x: 194, y: 12,  w: 194, h: 48,  ext: true },
-      { id: "office",  name: "Office",   x: 194, y: 64,  w: 96,  h: 72 },
-      { id: "bedroom", name: "Bedroom",  x: 294, y: 64,  w: 94,  h: 72 },
-      { id: "dining",  name: "Dining",   x: 12,  y: 140, w: 114, h: 52 },
-      { id: "hall",    name: "Hall",     x: 130, y: 140, w: 176, h: 52 },
-      { id: "alcove",  name: "",         x: 310, y: 140, w: 78,  h: 34,  linkedTo: "hall" },
-      { id: "kitchen", name: "Kitchen",  x: 12,  y: 196, w: 178, h: 74 },
-      { id: "bath",    name: "Bath",     x: 194, y: 196, w: 112, h: 74 },
-      { id: "toilet",  name: "Toilet",   x: 310, y: 178, w: 78,  h: 40 },
-      { id: "stairs",  name: "Stairs",   x: 310, y: 222, w: 78,  h: 48,  stairs: true }
+      { id: "living",  name: "Living",  icon: "sofa",     x: 10,  y: 10,  w: 146, h: 122 },
+      { id: "terrace", name: "Terrace", icon: "terrace",  x: 161, y: 10,  w: 249, h: 30,  ext: true },
+      { id: "office",  name: "Office",  icon: "desk",     x: 161, y: 45,  w: 116, h: 87 },
+      { id: "bedroom", name: "Bedroom", icon: "bed",      x: 282, y: 45,  w: 128, h: 87 },
+      { id: "dining",  name: "Dining",  icon: "dining",   x: 10,  y: 138, w: 101, h: 172 },
+      { id: "hall",    name: "Hall",    icon: "hall",     x: 116, y: 138, w: 191, h: 50 },
+      { id: "kitchen", name: "Kitchen", icon: "utensils", x: 116, y: 193, w: 82,  h: 117 },
+      { id: "bath",    name: "Bath",    icon: "bath",     x: 203, y: 193, w: 60,  h: 117 },
+      { id: "alcove",  name: "",        icon: "",         x: 268, y: 187, w: 39,  h: 60,  linkedTo: "hall" },
+      { id: "toilet",  name: "Toilet",  icon: "toilet",   x: 268, y: 252, w: 39,  h: 58 },
+      { id: "stairs",  name: "Stairs",  icon: "stairs",   x: 312, y: 138, w: 98,  h: 172, stairs: true }
     ],
     markers: [
-      { id: "eg-smoke-liv", kind: "smoke",   label: "EG Living Smoke",  x: 178, y: 24,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000002_smoke_status" },
-      { id: "eg-smoke-off", kind: "smoke",   label: "EG Office Smoke",  x: 278, y: 76,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000003_smoke_status" },
-      { id: "eg-smoke-bed", kind: "smoke",   label: "EG Bedroom Smoke", x: 376, y: 76,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000004_smoke_status" },
-      { id: "eg-smoke-din", kind: "smoke",   label: "EG Dining Smoke",  x: 114, y: 152, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000005_smoke_status" },
-      { id: "eg-smoke-hal", kind: "smoke",   label: "EG Hall Smoke",    x: 294, y: 152, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000001_smoke_status" },
-      { id: "eg-smoke-str", kind: "smoke",   label: "Stairs Smoke",     x: 376, y: 234, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000006_smoke_status" },
-      { id: "eg-printer",   kind: "info",    glyph: "P", label: "Printer · EG Office", x: 278, y: 100 },
-      { id: "eg-tablet",    kind: "info",    glyph: "T", label: "Tab 20 WiFi (Corridor)", x: 192, y: 152 },
-      { id: "eg-router",    kind: "info",    glyph: "N", label: "Router (EG Hall Alcove)", x: 376, y: 164 },
-      { id: "eg-door",      kind: "opening", label: "Main Door",        x: 376, y: 250, entity: "binary_sensor.main_door" },
-      { id: "eg-clim",      kind: "climate", label: "EG Living T/H", zone: "living", x: 100, y: 120, tempEntity: "sensor.eg_temparature_sensor_temperature", humEntity: "sensor.eg_temparature_sensor_humidity" },
-      { id: "eg-clim-st",   kind: "climate", label: "EG Stairs T/H", zone: "stairs", x: 339, y: 258, tempEntity: "sensor.stairwell_temperature_sensor_temperature", humEntity: "sensor.stairwell_temperature_sensor_humidity" }
+      { id: "eg-smoke-liv", kind: "smoke",   label: "EG Living Smoke",  x: 144, y: 22,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000002_smoke_status" },
+      { id: "eg-smoke-off", kind: "smoke",   label: "EG Office Smoke",  x: 265, y: 57,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000003_smoke_status" },
+      { id: "eg-smoke-bed", kind: "smoke",   label: "EG Bedroom Smoke", x: 398, y: 57,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000004_smoke_status" },
+      { id: "eg-smoke-din", kind: "smoke",   label: "EG Dining Smoke",  x: 99,  y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000005_smoke_status" },
+      { id: "eg-smoke-hal", kind: "smoke",   label: "EG Hall Smoke",    x: 295, y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000001_smoke_status" },
+      { id: "eg-smoke-str", kind: "smoke",   label: "Stairs Smoke",     x: 398, y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000006_smoke_status" },
+      { id: "eg-printer",   kind: "info",    glyph: "P", label: "Printer · EG Office", x: 263, y: 89 },
+      { id: "eg-tablet",    kind: "info",    glyph: "T", label: "Tab 20 WiFi (Corridor)", x: 159, y: 152 },
+      { id: "eg-router",    kind: "info",    glyph: "N", label: "Router (EG Hall Alcove)", x: 296, y: 235 },
+      { id: "eg-door",      kind: "opening", label: "Main Door",        x: 398, y: 170, entity: "binary_sensor.main_door" },
+      { id: "eg-clim",      kind: "climate", label: "EG Living T/H", zone: "living", x: 82,  y: 112, tempEntity: "sensor.eg_temparature_sensor_temperature", humEntity: "sensor.eg_temparature_sensor_humidity" },
+      { id: "eg-clim-st",   kind: "climate", label: "EG Stairs T/H", zone: "stairs", x: 361, y: 270, tempEntity: "sensor.stairwell_temperature_sensor_temperature", humEntity: "sensor.stairwell_temperature_sensor_humidity" }
     ]
   },
   OG1: {
     label: "OG1",
-    dock: { roomId: "cleaning", room: "Cleaning Room", x: 276, y: 124, future: false },
+    dock: { roomId: "cleaning", room: "Cleaning Room", x: 263, y: 118, future: false },
     rooms: [
-      { id: "living",   name: "Living",     x: 12,  y: 12,  w: 178, h: 124 },
-      { id: "balcony",  name: "Balcony",    x: 194, y: 12,  w: 194, h: 48,  ext: true },
-      { id: "cleaning", name: "Cleaning",   x: 194, y: 64,  w: 96,  h: 72 },
-      { id: "guest",    name: "Guest Room", x: 294, y: 64,  w: 94,  h: 72 },
-      { id: "bedroom",  name: "Bedroom",    x: 12,  y: 140, w: 114, h: 52 },
-      { id: "hall",     name: "Hall",       x: 130, y: 140, w: 176, h: 52 },
-      { id: "alcove",   name: "",           x: 310, y: 140, w: 78,  h: 34,  linkedTo: "hall" },
-      { id: "kitchen",  name: "Kitchen",    x: 12,  y: 196, w: 178, h: 74 },
-      { id: "bath",     name: "Bath",       x: 194, y: 196, w: 112, h: 74 },
-      { id: "toilet",   name: "Toilet",     x: 310, y: 178, w: 78,  h: 40 },
-      { id: "stairs",   name: "Stairs",     x: 310, y: 222, w: 78,  h: 48,  stairs: true }
+      { id: "living",   name: "Living",     icon: "sofa",     x: 10,  y: 10,  w: 146, h: 122 },
+      { id: "balcony",  name: "Balcony",    icon: "terrace",  x: 161, y: 10,  w: 249, h: 30,  ext: true },
+      { id: "cleaning", name: "Cleaning",   icon: "kids",     x: 161, y: 45,  w: 116, h: 87 },
+      { id: "guest",    name: "Guest Room", icon: "bed",      x: 282, y: 45,  w: 128, h: 87 },
+      { id: "bedroom",  name: "Bedroom",    icon: "bed",      x: 10,  y: 138, w: 101, h: 172 },
+      { id: "hall",     name: "Hall",       icon: "hall",     x: 116, y: 138, w: 191, h: 50 },
+      { id: "kitchen",  name: "Kitchen",    icon: "utensils", x: 116, y: 193, w: 82,  h: 117 },
+      { id: "bath",     name: "Bath",       icon: "bath",     x: 203, y: 193, w: 60,  h: 117 },
+      { id: "alcove",   name: "",           icon: "",         x: 268, y: 187, w: 39,  h: 60,  linkedTo: "hall" },
+      { id: "toilet",   name: "Toilet",     icon: "toilet",   x: 268, y: 252, w: 39,  h: 58 },
+      { id: "stairs",   name: "Stairs",     icon: "stairs",   x: 312, y: 138, w: 98,  h: 172, stairs: true }
     ],
     markers: [
-      { id: "o1-smoke-liv", kind: "smoke",   label: "OG1 Living Smoke",        x: 178, y: 24,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000007_smoke_status" },
-      { id: "o1-smoke-cln", kind: "smoke",   label: "OG1 Cleaning Room Smoke", x: 278, y: 76,  entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000b_smoke_status" },
-      { id: "o1-smoke-gst", kind: "smoke",   label: "OG1 Guest Room Smoke",    x: 376, y: 76,  entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000a_smoke_status" },
-      { id: "o1-smoke-bed", kind: "smoke",   label: "OG1 Bedroom Smoke",       x: 114, y: 152, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000008_smoke_status" },
-      { id: "o1-smoke-hal", kind: "smoke",   label: "OG1 Hall Smoke",          x: 294, y: 152, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000009_smoke_status" },
-      { id: "o1-smoke-str", kind: "smoke",   label: "OG1 Stairs Smoke",        x: 376, y: 234, entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000c_smoke_status" },
-      { id: "o1-tablet",    kind: "info",    glyph: "T", future: true, label: "OG1 Tablet (Future)", x: 192, y: 152 },
-      { id: "o1-gateway",   kind: "info",    glyph: "N", label: "UniFi Gateway (OG1)", x: 218, y: 174 },
-      { id: "o1-clim",      kind: "climate", label: "OG1 Living T/H", zone: "living", x: 100, y: 120, tempEntity: "sensor.og_1_temperature_sensor_temperature", humEntity: "sensor.og_1_temperature_sensor_humidity" }
+      { id: "o1-smoke-liv", kind: "smoke",   label: "OG1 Living Smoke",        x: 144, y: 22,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000007_smoke_status" },
+      { id: "o1-smoke-cln", kind: "smoke",   label: "OG1 Cleaning Room Smoke", x: 265, y: 57,  entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000b_smoke_status" },
+      { id: "o1-smoke-gst", kind: "smoke",   label: "OG1 Guest Room Smoke",    x: 398, y: 57,  entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000a_smoke_status" },
+      { id: "o1-smoke-bed", kind: "smoke",   label: "OG1 Bedroom Smoke",       x: 99,  y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000008_smoke_status" },
+      { id: "o1-smoke-hal", kind: "smoke",   label: "OG1 Hall Smoke",          x: 295, y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000009_smoke_status" },
+      { id: "o1-smoke-str", kind: "smoke",   label: "OG1 Stairs Smoke",        x: 398, y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000c_smoke_status" },
+      { id: "o1-tablet",    kind: "info",    glyph: "T", future: true, label: "OG1 Tablet (Future)", x: 159, y: 152 },
+      { id: "o1-gateway",   kind: "info",    glyph: "N", label: "UniFi Gateway (OG1)", x: 212, y: 163 },
+      { id: "o1-clim",      kind: "climate", label: "OG1 Living T/H", zone: "living", x: 82,  y: 112, tempEntity: "sensor.og_1_temperature_sensor_temperature", humEntity: "sensor.og_1_temperature_sensor_humidity" }
     ]
   },
   OG2: {
     label: "OG2",
-    dock: { roomId: "kids", room: "Kids", x: 242, y: 90, future: true },
+    dock: { roomId: "kids", room: "Kids", x: 254, y: 112, future: true },
     rooms: [
-      { id: "living",  name: "Living",  x: 12,  y: 12,  w: 178, h: 124 },
-      { id: "kids",    name: "Kids",    x: 194, y: 12,  w: 96,  h: 124 },
-      { id: "bedroom", name: "Bedroom", x: 294, y: 12,  w: 94,  h: 124 },
-      { id: "dining",  name: "Dining",  x: 12,  y: 140, w: 114, h: 52 },
-      { id: "hall",    name: "Hall",    x: 130, y: 140, w: 176, h: 52 },
-      { id: "kitchen", name: "Kitchen", x: 12,  y: 196, w: 178, h: 74 },
-      { id: "bath",    name: "Bath",    x: 194, y: 196, w: 112, h: 74 },
-      { id: "toilet",  name: "Toilet",  x: 310, y: 140, w: 78,  h: 78 },
-      { id: "stairs",  name: "Stairs",  x: 310, y: 222, w: 78,  h: 48,  stairs: true }
+      { id: "living",  name: "Living",  icon: "sofa",     x: 10,  y: 10,  w: 146, h: 122 },
+      { id: "kids",    name: "Kids",    icon: "kids",     x: 161, y: 10,  w: 116, h: 122 },
+      { id: "bedroom", name: "Bedroom", icon: "bed",      x: 282, y: 10,  w: 128, h: 122 },
+      { id: "dining",  name: "Dining",  icon: "dining",   x: 10,  y: 138, w: 101, h: 172 },
+      { id: "hall",    name: "Hall",    icon: "hall",     x: 116, y: 138, w: 191, h: 50 },
+      { id: "kitchen", name: "Kitchen", icon: "utensils", x: 116, y: 193, w: 82,  h: 117 },
+      { id: "bath",    name: "Bath",    icon: "bath",     x: 203, y: 193, w: 60,  h: 117 },
+      { id: "toilet",  name: "Toilet",  icon: "toilet",   x: 268, y: 193, w: 39,  h: 117 },
+      { id: "stairs",  name: "Stairs",  icon: "stairs",   x: 312, y: 138, w: 98,  h: 172, stairs: true }
     ],
     markers: [
-      { id: "o2-smoke-liv", kind: "smoke",   label: "OG2 Living Smoke",   x: 178, y: 24 },
-      { id: "o2-smoke-kid", kind: "smoke",   label: "OG2 Kids Smoke",     x: 278, y: 24 },
-      { id: "o2-smoke-bed", kind: "smoke",   label: "OG2 Bedroom Smoke",  x: 376, y: 24 },
-      { id: "o2-smoke-din", kind: "smoke",   label: "OG2 Dining Smoke",   x: 114, y: 152 },
-      { id: "o2-smoke-hal", kind: "smoke",   label: "OG2 Hall Smoke",     x: 294, y: 152 },
-      { id: "o2-smoke-str", kind: "smoke",   label: "OG2 Stairs Smoke",   x: 376, y: 234, entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000f_smoke_status" },
-      { id: "o2-win-kids",  kind: "opening", label: "Kids Roof Window",    x: 242, y: 22,  roof: true, entity: "binary_sensor.second_floor_livingroom" },
-      { id: "o2-win-kitch", kind: "opening", label: "Kitchen Roof Window", x: 100, y: 260, roof: true, entity: "binary_sensor.second_floor_kitchen" },
-      { id: "o2-win-bath",  kind: "opening", label: "Bath Roof Window",    x: 250, y: 260, roof: true, entity: "binary_sensor.second_floor_bathroom" },
-      { id: "o2-win-toil",  kind: "opening", label: "Toilet Roof Window",  x: 376, y: 178, roof: true, entity: "binary_sensor.second_floor_toilet" },
-      { id: "o2-tablet",    kind: "info",    glyph: "T", future: true, label: "OG2 Tablet (Future)", x: 192, y: 152 }
+      { id: "o2-smoke-liv", kind: "smoke",   label: "OG2 Living Smoke",   x: 144, y: 22 },
+      { id: "o2-smoke-kid", kind: "smoke",   label: "OG2 Kids Smoke",     x: 265, y: 22 },
+      { id: "o2-smoke-bed", kind: "smoke",   label: "OG2 Bedroom Smoke",  x: 398, y: 22 },
+      { id: "o2-smoke-din", kind: "smoke",   label: "OG2 Dining Smoke",   x: 99,  y: 150 },
+      { id: "o2-smoke-hal", kind: "smoke",   label: "OG2 Hall Smoke",     x: 295, y: 150 },
+      { id: "o2-smoke-str", kind: "smoke",   label: "OG2 Stairs Smoke",   x: 398, y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000f_smoke_status" },
+      { id: "o2-win-kids",  kind: "opening", label: "Kids Roof Window",    x: 219, y: 24,  roof: true, entity: "binary_sensor.second_floor_livingroom" },
+      { id: "o2-win-kitch", kind: "opening", label: "Kitchen Roof Window", x: 157, y: 294, roof: true, entity: "binary_sensor.second_floor_kitchen" },
+      { id: "o2-win-bath",  kind: "opening", label: "Bath Roof Window",    x: 233, y: 294, roof: true, entity: "binary_sensor.second_floor_bathroom" },
+      { id: "o2-win-toil",  kind: "opening", label: "Toilet Roof Window",  x: 288, y: 294, roof: true, entity: "binary_sensor.second_floor_toilet" },
+      { id: "o2-tablet",    kind: "info",    glyph: "T", future: true, label: "OG2 Tablet (Future)", x: 159, y: 152 }
     ]
   },
   UG: {
     label: "UG",
-    dock: { roomId: "workshop", room: "Workshop", x: 240, y: 92, future: true, vacuumOnly: true },
+    dock: { roomId: "workshop", room: "Workshop", x: 240, y: 132, future: true, vacuumOnly: true },
     rooms: [
-      { id: "tank",     name: "Tank",       x: 12,  y: 12,  w: 114, h: 56 },
-      { id: "heating",  name: "Heating",    x: 12,  y: 72,  w: 114, h: 64 },
-      { id: "workshop", name: "Workshop",   x: 130, y: 12,  w: 128, h: 124 },
-      { id: "utility",  name: "Electric",   x: 262, y: 12,  w: 126, h: 124 },
-      { id: "hall",     name: "Hall",       x: 12,  y: 140, w: 376, h: 48 },
-      { id: "drying",   name: "Drying",     x: 12,  y: 192, w: 120, h: 78 },
-      { id: "washroom", name: "Washroom",   x: 136, y: 192, w: 84,  h: 78 },
-      { id: "storage",  name: "Storage",    x: 224, y: 192, w: 68,  h: 78 },
-      { id: "water",    name: "Water Main", x: 296, y: 192, w: 36,  h: 78 },
-      { id: "stairs",   name: "Stairs",     x: 336, y: 192, w: 52,  h: 78,  stairs: true }
+      { id: "tank",     name: "Tank",       icon: "tank",      x: 10,  y: 10,  w: 170, h: 60 },
+      { id: "heating",  name: "Heating",    icon: "flame",     x: 10,  y: 75,  w: 170, h: 79 },
+      { id: "workshop", name: "Workshop",   icon: "wrench",    x: 185, y: 10,  w: 109, h: 144 },
+      { id: "utility",  name: "Electric",   icon: "bolt",      x: 299, y: 10,  w: 111, h: 144 },
+      { id: "drying",   name: "Drying",     icon: "shirt",     x: 10,  y: 159, w: 101, h: 151 },
+      { id: "hall",     name: "Hall",       icon: "hall",      x: 116, y: 159, w: 191, h: 40 },
+      { id: "washroom", name: "Washroom",   icon: "washer",    x: 116, y: 204, w: 64,  h: 106 },
+      { id: "storage",  name: "Storage",    icon: "box",       x: 185, y: 204, w: 68,  h: 106 },
+      { id: "water",    name: "Water Main", icon: "waterPipe", x: 258, y: 204, w: 49,  h: 106 },
+      { id: "stairs",   name: "Stairs",     icon: "stairs",    x: 312, y: 159, w: 98,  h: 151, stairs: true }
     ],
     markers: [
-      { id: "ug-smoke-utl", kind: "smoke",   label: "UG Electric Room Smoke", x: 376, y: 24,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000010_smoke_status" },
-      { id: "ug-battery",   kind: "info",    glyph: "B", future: true, label: "Battery & Inverter (Electric Room)", x: 376, y: 74 },
-      { id: "ug-smoke-hal", kind: "smoke",   label: "UG Hall Smoke",          x: 376, y: 152, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000011_smoke_status" },
-      { id: "ug-smoke-dry", kind: "smoke",   label: "UG Drying Room Smoke",   x: 120, y: 204, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000012_smoke_status" },
-      { id: "ug-co-hall",   kind: "co",      label: "UG Hall CO Sensor",      x: 200, y: 164, entity: "binary_sensor.carbon_monoxide_alarm_sbs5015498072_0000000d_co_status" },
-      { id: "ug-leak",      kind: "leak",    label: "Washroom Water Leak",    x: 178, y: 204 },
-      { id: "ug-tablet",    kind: "info",    glyph: "T", label: "Redmi 9 (Washroom)", x: 148, y: 231 },
-      { id: "ug-door",      kind: "opening", label: "Side Entrance",          x: 24,  y: 204, entity: "binary_sensor.washroom_side_door_sensor" },
-      { id: "ug-clim",      kind: "climate", label: "UG Drying T/H", zone: "washroom", x: 72,  y: 254, tempEntity: "sensor.sonoff_snzb_02d_temperature", humEntity: "sensor.sonoff_snzb_02d_humidity" }
+      { id: "ug-smoke-utl", kind: "smoke",   label: "UG Electric Room Smoke", x: 398, y: 22,  entity: "binary_sensor.smoke_alarm_sbs5015498072_00000010_smoke_status" },
+      { id: "ug-battery",   kind: "info",    glyph: "B", future: true, label: "Battery & Inverter (Electric Room)", x: 398, y: 82 },
+      { id: "ug-smoke-hal", kind: "smoke",   label: "UG Hall Smoke",          x: 295, y: 171, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000011_smoke_status" },
+      { id: "ug-smoke-dry", kind: "smoke",   label: "UG Drying Room Smoke",   x: 99,  y: 171, entity: "binary_sensor.smoke_alarm_sbs5015498072_00000012_smoke_status" },
+      { id: "ug-co-hall",   kind: "co",      label: "UG Hall CO Sensor",      x: 212, y: 179, entity: "binary_sensor.carbon_monoxide_alarm_sbs5015498072_0000000d_co_status" },
+      { id: "ug-leak",      kind: "leak",    label: "Washroom Water Leak",    x: 148, y: 218 },
+      { id: "ug-tablet",    kind: "info",    glyph: "T", label: "Redmi 9 (Washroom)", x: 128, y: 257 },
+      { id: "ug-door",      kind: "opening", label: "Side Entrance",          x: 24,  y: 173, entity: "binary_sensor.washroom_side_door_sensor" },
+      { id: "ug-clim",      kind: "climate", label: "UG Drying T/H", zone: "washroom", x: 60,  y: 292, tempEntity: "sensor.sonoff_snzb_02d_temperature", humEntity: "sensor.sonoff_snzb_02d_humidity" }
     ]
   }
 };
@@ -537,17 +563,32 @@ class FloorplanSvgCard extends HAControlBase {
         ? `${cTemp.toFixed(1)}°${cTarget !== undefined ? ` / ${Number(cTarget).toFixed(1)}°` : ""}`
         : "";
       const showSeq = isSel && seqIdx > 0;
+      const iconPath = (!r.linkedTo && r.icon && ROOM_ICON_PATHS[r.icon]) ? ROOM_ICON_PATHS[r.icon] : "";
+      const iconSize = Math.min(20, Math.max(13, Math.floor(Math.min(r.w, r.h) * 0.42)));
+      const iconX = cx - iconSize / 2;
+      const iconY = (showName || showClimate) ? (cy - iconSize / 2 - 7) : (cy - iconSize / 2);
+      const iconColor = isCleaning ? "#a7f3d0" : isSel ? "#bae6fd" : r.ext ? "#475569" : "#64748b";
+      const showSeam = r.linkedTo === "hall";
+      const nameY = iconPath ? (showClimate ? cy + 8 : cy + 12) : (showClimate ? cy - 4 : cy + 4);
+      const climY = iconPath ? (cy + 19) : (cy + 9);
 
       return html`<svg overflow="visible">
         <g class="fp-room ${isSelectable ? 'selectable' : ''}" @click="${() => isSelectable && this._toggleRoom(targetId)}">
           <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4"
                 fill="${fill}" stroke="${stroke}" stroke-width="${sw}"
                 stroke-dasharray="${r.ext ? '4 3' : 'none'}"></rect>
-          <text x="${cx}" y="${showClimate ? cy - 4 : cy + 4}"
+          <rect x="${r.x + 1.5}" y="${r.y - 2}" width="${Math.max(0, r.w - 3)}" height="5"
+                fill="${fill}" stroke="none" display="${showSeam ? 'inline' : 'none'}"></rect>
+          <svg x="${iconX}" y="${iconY}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
+               display="${iconPath ? 'inline' : 'none'}">
+            <path d="${iconPath}" fill="none" stroke="${iconColor}" stroke-width="1.9"
+                  stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <text x="${cx}" y="${nameY}"
                 display="${showName ? 'inline' : 'none'}"
                 text-anchor="middle" font-size="9.5" font-weight="600"
                 fill="${isSel || isCleaning ? '#f8fafc' : '#94a3b8'}">${r.name || ''}</text>
-          <text x="${cx}" y="${cy + 9}"
+          <text x="${cx}" y="${climY}"
                 display="${showClimate ? 'inline' : 'none'}"
                 text-anchor="middle" font-size="10" font-weight="700" fill="#bae6fd">${climateLabel}</text>
           <g display="${showSeq ? 'inline' : 'none'}">
@@ -623,8 +664,8 @@ class FloorplanSvgCard extends HAControlBase {
     }) : [];
 
     return html`
-      <svg class="fp-svg" viewBox="0 0 400 282" preserveAspectRatio="xMidYMid meet" data-cleanable="${cleanable.length}">
-        <rect x="4" y="4" width="392" height="274" rx="8" fill="#070d19" stroke="#1e293b" stroke-width="1.5"></rect>
+      <svg class="fp-svg" viewBox="0 0 420 320" preserveAspectRatio="xMidYMid meet" data-cleanable="${cleanable.length}">
+        <rect x="2" y="2" width="416" height="316" rx="6" fill="#070d19" stroke="#1e293b" stroke-width="1.5"></rect>
         ${roomEls}
         ${dockEl}
         ${markerEls}

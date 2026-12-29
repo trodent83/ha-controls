@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.3';
 
 /**
  * NavigationBarCard
@@ -543,6 +543,14 @@ class NavigationBarCard extends HAControlThresholdBase {
             ${actions.map((act, aIdx) => {
       const isDisabled = act.disabled === true;
       const { color, icon, animation, label } = this._resolveItemStyling(act, 1000 + aIdx, false);
+      let displayLabel = label;
+      const baseLabel = act.label ?? '';
+      if (act.value_attribute && label === baseLabel && act.entity) {
+        const rawVal = this.hass?.states?.[act.entity]?.attributes?.[act.value_attribute];
+        if (rawVal !== undefined && rawVal !== null && rawVal !== '' && Number.isFinite(Number(rawVal))) {
+          displayLabel = `${Math.round(Number(rawVal))}${act.value_suffix || ''}`;
+        }
+      }
       const pillStyle = !isDisabled && color ? `border-color: ${color}; color: ${color};` : '';
       const icoStyle = !isDisabled && color ? `color: ${color};` : '';
       const resolvedAction = act.popup
@@ -560,7 +568,7 @@ class NavigationBarCard extends HAControlThresholdBase {
                       @click="${() => this._handleActionClick(act, resolvedAction, isDisabled)}"
                       @contextmenu="${(e) => this._handleActionContextMenu(e, act, isDisabled)}">
                 ${icon ? html`<ha-icon .icon="${icon}" style="${icoStyle}"></ha-icon>` : ''}
-                ${label ? html`<span>${label}</span>` : ''}
+                ${displayLabel ? html`<span>${displayLabel}</span>` : ''}
               </button>
             `;
     })}

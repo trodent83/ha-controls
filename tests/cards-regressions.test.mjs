@@ -69,6 +69,7 @@ await import("../weather-grid-card/weather-grid-card.js");
 await import("../radiator-control-card/radiator-control-card.js");
 await import("../floorplan-svg-card/floorplan-svg-card.js");
 await import("../vacuum-select-card/vacuum-select-card.js");
+await import("../task-list-card/task-list-card.js");
 
 describe("HA Controls Regression Suite", () => {
   beforeEach(() => {
@@ -579,5 +580,77 @@ describe("HA Controls Regression Suite", () => {
     feat.setConfig({ type: "custom:icon-card-feature", icon: "mdi:battery", entity: "sensor.main_door_battery", size: 20 });
     const tplNum = feat.render();
     assert.match(String(tplNum.values[2]), /--mdc-icon-size:\s*20px;/);
+  });
+
+  it("FloorplanSvgCard: renders 420x320 architectural viewBox with inline room SVG icons even when show_names is false", async () => {
+    const { FLOOR_PLANS } = await import("../floorplan-svg-card/floorplan-svg-card.js");
+    const FpCard = registry.get("floorplan-svg-card");
+    const card = new FpCard();
+    card.hass = { states: {} };
+    card.setConfig({ mode: "robot", floor: "EG", show_names: false });
+    const canvasSvg = card._renderSvg(FLOOR_PLANS.EG, false, []);
+    assert.match(canvasSvg.strings.join(""), /viewBox="0 0 420 320"/);
+    const roomFragments = canvasSvg.values[1];
+    assert.ok(roomFragments.length >= 10, "EG should render all architectural room fragments");
+    const livingFrag = roomFragments[0];
+    const serialized = JSON.stringify(livingFrag);
+    assert.match(serialized, /M4 11V7a2 2 0 0 1 2-2h12/);
+    assert.match(serialized, /"inline"/);
+
+    // Ensure all 17 X-Sense bindings remain intact across FLOOR_PLANS
+    card.setConfig({ mode: "safety", floor: "EG", show_floor_switcher: true });
+    const watched = card._getWatchedEntities(card.config);
+    const smokeAndCo = watched.filter(e => /_(smoke|co)_status$/.test(e) && !e.includes("fault"));
+    assert.equal(smokeAndCo.length, 17, `Expected 17 X-Sense alarm entities across floors, got ${smokeAndCo.length}`);
+  });
+
+  it("NavigationBarCard: action pill formats value_attribute + value_suffix and lets threshold label override on rain", () => {
+    const NavCard = registry.get("navigation-bar-card");
+    const card = new NavCard();
+    card.hass = {
+      states: {
+        "weather.forecast_home": { state: "partlycloudy", attributes: { temperature: 4.4 } }
+      }
+    };
+    card.setConfig({
+      items: [],
+      actions: [
+        {
+          entity: "weather.forecast_home",
+          icon: "mdi:weather-partly-cloudy",
+          color: "#38bdf8",
+          value_attribute: "temperature",
+          value_suffix: "°",
+          thresholds: [
+            { value: "rainy", label: "Rain", icon: "mdi:weather-rainy", color: "#ef4444", animation: "blink" }
+          ]
+        }
+      ]
+    });
+    const dryRender = card.render();
+    assert.match(JSON.stringify(dryRender.values[2]), /"4°"/);
+
+    card.hass.states["weather.forecast_home"].state = "rainy";
+    const rainRender = card.render();
+    assert.match(JSON.stringify(rainRender.values[2]), /"Rain"/);
+    assert.match(JSON.stringify(rainRender.values[2]), /"blink"/);
+  });
+
+  it("TaskListCard: _toggleShowCompleted flips visibility dynamically without mutating config.show_completed", () => {
+    const TaskCard = registry.get("task-list-card");
+    const card = new TaskCard();
+    card.hass = { states: { "todo.german_home": { state: "1", last_updated: "2026-12-29T12:00:00Z" } } };
+    card.config = { title: "ToDo", entities: ["todo.german_home"], show_completed: false, show_no_due_date: true };
+    card._showCompletedOverride = null;
+    const mockTask = { status: "completed", isCompleted: true, due: null, config: card.config, get isVisible() { return this.config.show_completed !== false; } };
+    card._groups = [{ date: "no-date", tasks: [mockTask], get isVisible() { return this.tasks.some(t => t.isVisible); } }];
+
+    assert.equal(card._getEffectiveConfig().show_completed, false);
+    card._toggleShowCompleted();
+    assert.equal(card._getEffectiveConfig().show_completed, true);
+    assert.equal(card.config.show_completed, false, "Original YAML config must not be mutated");
+    assert.equal(mockTask.config.show_completed, true);
+    card._toggleShowCompleted();
+    assert.equal(card._getEffectiveConfig().show_completed, false);
   });
 });

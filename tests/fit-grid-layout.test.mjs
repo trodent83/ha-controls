@@ -211,4 +211,30 @@ describe("FitGridLayout Zero-Scroll & Lifecycle Regression Suite", () => {
     el.hass = deHass;
     assert.equal(el.shouldUpdate(new Map([["hass", newHass]])), true);
   });
+
+  it("uses offsetHeight only for is-scrollable wrappers so tall lists do not shrink-scale the whole view", () => {
+    const el = new FitGridLayout();
+    el.clientWidth = 1280;
+    el.clientHeight = 744;
+    const scrollableWrapper = {
+      offsetTop: 58,
+      offsetHeight: 670,
+      scrollHeight: 2400,
+      classList: { contains: (cls) => cls === "is-scrollable" },
+      firstElementChild: { offsetHeight: 2400, scrollHeight: 2400, shadowRoot: null }
+    };
+    const container = {
+      style: { transition: "", overflow: "", width: "100%", height: "100%", transform: "none", transformOrigin: "top left" },
+      scrollWidth: 1280,
+      scrollHeight: 736,
+      offsetHeight: 736,
+      querySelectorAll: () => [scrollableWrapper]
+    };
+    el.shadowRoot = { getElementById: (id) => (id === "grid-container" ? container : null) };
+
+    el._calculateScale();
+
+    assert.equal(el._lastScale, 1, `Scrollable wrapper must not trigger view shrink-scaling, got ${el._lastScale}`);
+    assert.equal(container.style.transform, "none");
+  });
 });

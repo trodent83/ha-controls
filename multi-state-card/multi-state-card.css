@@ -5,8 +5,9 @@
 
 /* Main card outer wrapper */
 ha-card {
-  border-radius: var(--ha-card-border-radius, 18px);
-  border: var(--ha-card-border, 1px solid rgba(255, 255, 255, 0.08));
+  border-radius: var(--ha-card-border-radius, 8px);
+  border: 1px solid var(--ha-card-border-color, #263248);
+  background: var(--ha-card-background, var(--card-background-color, #111827));
   overflow: hidden;
   padding: 0px !important;
   display: flex;
@@ -23,29 +24,40 @@ ha-card {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  padding: 8px 4px;
-  transition: transform 0.12s cubic-bezier(0.4, 0, 0.2, 1), background 0.15s ease;
+  padding: 8px 6px;
+  border-radius: 6px;
+  background: var(--secondary-background-color, #172033);
+  border: 1px solid var(--ha-card-border-color, #263248);
+  box-sizing: border-box;
+  transition: transform 0.12s cubic-bezier(0.4, 0, 0.2, 1), background 0.15s ease, border-color 0.15s ease;
   will-change: transform;
   -webkit-tap-highlight-color: transparent; /* Cleaner mobile tap response */
   min-width: 60px;
 }
 
+.btn:hover:not(.is-readonly):not(.is-disabled):not(.is-unavailable) {
+  background: #1e293b;
+  border-color: rgba(56, 189, 248, 0.45);
+}
 
 /* Active click states overlay */
 .btn:active {
   transform: scale(0.96);
-  background: rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.12);
-  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.55);
+  border-radius: 6px;
 }
 
 /* Non-actionable / read-only tile styling */
 .btn.is-readonly {
   cursor: default;
+  background: rgba(15, 23, 42, 0.65);
+  border-color: #1e293b;
 }
 
 .btn.is-readonly:active {
   transform: none;
-  background: transparent;
+  background: rgba(15, 23, 42, 0.65);
 }
 
 /* Grayed out locked state styling */
@@ -154,8 +166,8 @@ ha-icon {
 .content-container {
   display: flex;
   flex-wrap: wrap;
-  padding: 4px;
-  gap: 4px;
+  padding: 6px;
+  gap: 6px;
   width: 100%;
   box-sizing: border-box;
 }

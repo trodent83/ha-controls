@@ -31,6 +31,35 @@
   pointer-events: auto;
 }
 
+.grid-item-wrapper.is-scrollable {
+  pointer-events: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0b1120;
+}
+
+.grid-item-wrapper.is-scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.grid-item-wrapper.is-scrollable::-webkit-scrollbar-track {
+  background: #0b1120;
+  border-radius: 3px;
+}
+
+.grid-item-wrapper.is-scrollable::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 3px;
+}
+
+.grid-item-wrapper.is-scrollable::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
 /* Dim background when popup is active (zero-blur GPU-friendly) */
 #grid-container.popup-active {
   pointer-events: none;

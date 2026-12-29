@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.42';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.43';
 
 import { Task } from "../utilities/task/task-dto-task.js?v=1.0.22";
 import { Day } from "../utilities/task/task-dto-day.js?v=1.0.22";
@@ -27,7 +27,12 @@ class TaskListCard extends HAControlBase {
    * @returns {Object} LitElement properties definition
    */
   static get properties() {
-    return { ...super.properties, config: {}, _groups: { state: true }, _processing: { state: true }, _fallbackPopupTask: { state: true } };
+    return { ...super.properties, config: {}, _groups: { state: true }, _processing: { state: true }, _fallbackPopupTask: { state: true }, _showCompletedOverride: { state: true } };
+  }
+
+  constructor() {
+    super();
+    this._showCompletedOverride = null;
   }
 
   /**
@@ -107,6 +112,7 @@ class TaskListCard extends HAControlBase {
     this._groups = null;
     this._toggledItems = [];
     this._processing = 'loading';
+    this._showCompletedOverride = null;
     // Memoize entity list so _getEntities() doesn't reconstruct the array on every call
     this._entities = (this.config.entities || (this.config.entity ? [this.config.entity] : []))
       .map(e => (typeof e === 'object' ? e.entity : e));
@@ -270,7 +276,8 @@ class TaskListCard extends HAControlBase {
         });
       }
 
-      const taskObjects = allItems.map(item => new Task(item, this.config));
+      const effectiveConfig = this._getEffectiveConfig();
+      const taskObjects = allItems.map(item => new Task(item, effectiveConfig));
 
       taskObjects.sort((a, b) => {
         if (a.due === b.due) return 0;
@@ -350,6 +357,32 @@ class TaskListCard extends HAControlBase {
     return false;
   }
 
+  _getEffectiveConfig() {
+    if (!this.config) return {};
+    return {
+      ...this.config,
+      show_completed: this._showCompletedOverride !== null
+        ? this._showCompletedOverride
+        : this.config.show_completed
+    };
+  }
+
+  _toggleShowCompleted() {
+    const current = this._showCompletedOverride !== null
+      ? this._showCompletedOverride
+      : (this.config?.show_completed !== false);
+    this._showCompletedOverride = !current;
+    const effective = this._getEffectiveConfig();
+    if (Array.isArray(this._groups)) {
+      for (const g of this._groups) {
+        for (const t of g.tasks || []) {
+          t.config = effective;
+        }
+      }
+    }
+    this.requestUpdate();
+  }
+
   /**
    * Renders the custom card's HTML template.
    * 
@@ -362,6 +395,8 @@ class TaskListCard extends HAControlBase {
     let lastDate = null;
     const groups = this._groups || [];
     const isLoading = !!this._processing;
+    const effectiveConfig = this._getEffectiveConfig();
+    const showDone = effectiveConfig.show_completed !== false;
     const maxHeight = typeof this.config.max_height === 'number'
       ? `${this.config.max_height}px`
       : (this.config.max_height || '');
@@ -375,6 +410,10 @@ class TaskListCard extends HAControlBase {
               ${this.config.icon ? html`<ha-icon class="header-icon" icon="${this.config.icon}"></ha-icon>` : ""}
               ${this.config.title}
             </div>
+            <button type="button" class="header-toggle-btn ${showDone ? 'active' : ''}" @click="${() => this._toggleShowCompleted()}">
+              <ha-icon icon="${showDone ? 'mdi:eye-off-outline' : 'mdi:eye-outline'}"></ha-icon>
+              <span>${showDone ? 'Hide Done' : 'Show Done'}</span>
+            </button>
           </div>
         ` : ""}
         <div class="task-list-wrapper">
@@ -391,7 +430,7 @@ class TaskListCard extends HAControlBase {
                 ${daySeparator}
                 <task-list-card-row
                   .hass=${this.hass}
-                  .config=${this.config}
+                  .config=${effectiveConfig}
                   .day=${group}
                   .readonly=${isLoading}
                   @toggle-task=${(e) => this._toggleTask(e.detail.task)}
