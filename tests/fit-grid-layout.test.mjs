@@ -237,4 +237,18 @@ describe("FitGridLayout Zero-Scroll & Lifecycle Regression Suite", () => {
     assert.equal(el._lastScale, 1, `Scrollable wrapper must not trigger view shrink-scaling, got ${el._lastScale}`);
     assert.equal(container.style.transform, "none");
   });
+
+  it("applies ss-panel and ss-accent-* classes when view_layout.panel and accent are configured", () => {
+    const el = new FitGridLayout();
+    el.hass = { states: {} };
+    el.config = {
+      layout: { "grid-template-columns": "1fr", "grid-template-areas": '"living"' },
+      cards: [{ type: "grid", view_layout: { "grid-area": "living", panel: true, accent: "sky" } }]
+    };
+    el.cards = [{ config: el.config.cards[0] }];
+    const rendered = el.render();
+    const wrapper = rendered.values[3][0];
+    assert.match(JSON.stringify(wrapper), /ss-panel/);
+    assert.match(JSON.stringify(wrapper), /ss-accent-sky/);
+  });
 });

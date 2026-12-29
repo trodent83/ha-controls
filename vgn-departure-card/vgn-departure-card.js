@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.0.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.0.2';
 
 /**
  * VGN/VAG API endpoint for departures using the VGN outer-network EFA endpoint.
@@ -1026,10 +1026,11 @@ class VGNDepartureCard extends HAControlBase {
       ? this._formatTime(this._lastUpdated)
       : '—';
 
+    const isFlat = this.config.flat === true;
     return html`
       ${this.renderStyle('vgn-departure-card.css')}
       ${this.renderConfigValidationWarning()}
-      <ha-card class="vgn-card ${inWindow ? 'in-window' : 'out-window'}">
+      <ha-card class="vgn-card ${inWindow ? 'in-window' : 'out-window'} ${isFlat ? 'is-flat' : ''}">
         <div class="vgn-header">
           <div class="vgn-header-left">
             <ha-icon icon="mdi:bus-clock" class="vgn-bus-icon"></ha-icon>
@@ -1146,10 +1147,23 @@ class VGNDepartureCard extends HAControlBase {
         ${pastHrs > 0 ? html`
           <div class="vgn-rail">
             <div class="vgn-rail-past" style="width:${nowPct}%"></div>
+            <div class="vgn-rail-tick" style="left:${nowPct + (100 - nowPct) / 3}%"></div>
+            <div class="vgn-rail-tick" style="left:${nowPct + ((100 - nowPct) * 2) / 3}%"></div>
             <div class="vgn-rail-now" style="left:${nowPct}%"></div>
-            ${[...pastDepartures, ...departures].slice(0, 12).map(d => {
-              const pos = Math.max(3, Math.min(97, ((d.minutesUntil + pastHrs * 60) / spanMin) * 100));
-              return html`<span class="vgn-rail-pip ${d.isPast ? 'past' : d.isCancelled ? 'cancelled' : ''}" style="left:${pos.toFixed(1)}%" title="${this._formatTime(d.planned)}"></span>`;
+            <span class="vgn-rail-lbl" style="left:6px;">-${pastHrs}h</span>
+            <span class="vgn-rail-lbl now" style="left:${nowPct}%;">NOW</span>
+            <span class="vgn-rail-lbl" style="left:${(nowPct + (100 - nowPct) / 3).toFixed(1)}%;transform:translateX(-50%);">+${Math.round(futureHrs / 3)}h</span>
+            <span class="vgn-rail-lbl" style="left:${(nowPct + ((100 - nowPct) * 2) / 3).toFixed(1)}%;transform:translateX(-50%);">+${Math.round((futureHrs * 2) / 3)}h</span>
+            <span class="vgn-rail-lbl" style="right:6px;">+${futureHrs}h</span>
+            ${[...pastDepartures, ...departures].slice(0, 10).map(d => {
+              const pos = Math.max(5, Math.min(95, ((d.minutesUntil + pastHrs * 60) / spanMin) * 100));
+              const isNext = nextRun && d.planned && nextRun.planned && d.planned.getTime() === nextRun.planned.getTime();
+              const alertOn = !d.isPast && !d.isCancelled && this._isDepartureAlertActive(watch, d);
+              return html`<button type="button"
+                class="vgn-rail-pip ${d.isPast ? 'past' : d.isCancelled ? 'cancelled' : isNext ? 'next' : ''} ${!d.isPast && !d.isCancelled && !alertOn ? 'muted' : ''}"
+                style="left:${pos.toFixed(1)}%"
+                @click="${() => !d.isPast && !d.isCancelled && this._toggleDepartureAlert(watch, d)}"
+                title="${this._formatTime(d.planned)}${d.delay > 0 ? ` +${d.delay}m` : ''}">${this._formatTime(d.planned)}</button>`;
             })}
           </div>
         ` : ''}

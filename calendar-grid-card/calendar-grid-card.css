@@ -11,14 +11,19 @@
     overflow: hidden;
 }
 
-/* Base card layout styling */
+/* Base card layout styling (Studio Slate) */
 ha-card {
-    padding: 16px;
+    padding: 12px 14px;
     display: flex;
     flex-direction: column;
     height: 100%;
     box-sizing: border-box;
     overflow: hidden;
+    border-radius: 10px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(17, 24, 39, 0.96) 28%, rgba(13, 19, 32, 0.98) 100%);
+    border: 1px solid rgba(51, 65, 85, 0.65);
+    border-left: 3px solid #38bdf8;
+    box-shadow: 0 10px 26px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.075);
 }
 
 /* Header line wrapping title and month controls */
@@ -26,14 +31,17 @@ ha-card {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #1e293b;
     flex-shrink: 0;
 }
 
 /* Header title typography settings */
 .month-title {
-    font-size: 1.5rem;
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 700;
+    color: #f8fafc;
 }
 
 /* Suffix row holding action controls inside header blocks */
@@ -46,9 +54,9 @@ ha-card {
 /* Grouping outline border wrapper for buttons controls */
 .controls {
     display: flex;
-    background-color: var(--secondary-background-color);
-    border-radius: 4px;
-    border: 1px solid var(--divider-color);
+    background-color: #0f172a;
+    border-radius: 6px;
+    border: 1px solid #263248;
     overflow: hidden;
 }
 
@@ -134,57 +142,63 @@ ha-card {
 /* Week day name headers (e.g. 'MON', 'TUE') */
 .day-header {
     text-align: center;
-    font-weight: bold;
-    padding: 8px 0;
-    color: var(--secondary-text-color);
-    font-size: 0.9rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 5px 0;
+    color: #94a3b8;
+    font-size: 11px;
 }
 
-/* Individual calendar grid day cell */
+/* Individual calendar grid day cell (Studio Slate) */
 .day-cell {
-    border: 1px solid var(--divider-color);
-    padding: 4px;
+    border: 1px solid #1e293b;
+    padding: 5px;
     display: flex;
     flex-direction: column;
-    background: var(--card-background-color);
-    border-radius: 4px;
+    background: #0f172a;
+    border-radius: 7px;
     position: relative;
     min-width: 0; /* Prevents overflow issues */
     min-height: 0;
     overflow: hidden;
     cursor: pointer;
-    transition: background-color 0.2s, border-color 0.2s;
+    transition: background-color 0.15s, border-color 0.15s;
 }
 
 .day-cell:hover {
-    background-color: rgba(var(--rgb-primary-text-color, 255, 255, 255), 0.04);
+    background-color: #131c31;
+    border-color: #334155;
 }
 
 /* Background overlay color for days outside active viewing month */
 .day-cell.other-month {
-    background: var(--secondary-background-color);
-    opacity: 0.6;
+    background: rgba(15, 23, 42, 0.45);
+    opacity: 0.45;
 }
 
 /* Colored outline representing current day cell */
 .day-cell.today {
-    border: 2px solid var(--primary-color);
+    border: 1.5px solid #38bdf8;
+    background: rgba(56, 189, 248, 0.09);
+    box-shadow: inset 0 0 12px rgba(56, 189, 248, 0.12);
 }
 
 /* Date digit label text */
 .day-number {
-    font-size: 0.8rem;
-    font-weight: 500;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
     margin-bottom: 4px;
     text-align: right;
-    color: var(--primary-text-color);
+    color: #e2e8f0;
     flex-shrink: 0;
 }
 
 /* Today date digit label highlights */
 .day-cell.today .day-number {
-    color: var(--primary-color);
-    font-weight: bold;
+    color: #38bdf8;
+    font-weight: 800;
 }
 
 /* Container hosting multiple event listings inside cells */
@@ -315,29 +329,29 @@ ha-card {
     color: var(--primary-color) !important;
 }
 
-/* Dialog/Modal Glassmorphic Overlay */
+/* Dialog/Modal Studio Slate Overlay */
 .dialog-overlay {
     position: fixed !important;
     top: 0 !important;
     left: 0 !important;
     width: var(--fit-popup-overlay-width, 100vw) !important;
     height: var(--fit-popup-overlay-height, 100vh) !important;
-    background-color: rgba(0, 0, 0, 0.45) !important;
+    background-color: rgba(2, 6, 23, 0.80) !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
     z-index: 10000 !important;
-    animation: fadeIn 0.25s ease-out forwards;
+    animation: fadeIn 0.22s ease-out forwards;
     transform: scale(var(--fit-layout-scale, 1)) !important;
     transform-origin: top left !important;
 }
 
-/* Dialog Card container matching Lovelace themes */
+/* Dialog Card container matching Studio Slate modal */
 .dialog-card {
-    background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color))) !important;
-    border-radius: 16px !important;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3) !important;
-    border: 1px solid var(--divider-color) !important;
+    background: linear-gradient(180deg, #131c30 0%, #0d1424 100%) !important;
+    border-radius: 12px !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(56, 189, 248, 0.38) !important;
     width: 90% !important;
     max-width: 480px !important;
     max-height: 85vh !important;
@@ -345,7 +359,7 @@ ha-card {
     display: flex !important;
     flex-direction: column !important;
     transform-origin: center !important;
-    animation: scaleUp 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    animation: scaleUp 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
     box-sizing: border-box !important;
 }
 

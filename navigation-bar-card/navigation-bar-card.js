@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.3';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
 
 /**
  * NavigationBarCard
@@ -477,6 +477,7 @@ class NavigationBarCard extends HAControlThresholdBase {
     return html`
       ${this.renderStyle('navigation-bar-card.css')}
       <div class="nav-bar-container">
+        ${this.config.floor_badge ? html`<span class="nav-floor-badge">${this.config.floor_badge}</span>` : ''}
         <div class="nav-items-well">
         ${items.map((item, idx) => {
       const entityId = item.entity;

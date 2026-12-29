@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.55';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.56';
 
 /**
  * RoomStatusCard
@@ -121,11 +121,13 @@ class RoomStatusCard extends HAControlBase {
     const heading_style = header_settings.heading_style || 'subtitle'; // Default subtitle
 
     const show_background = this.config.show_background === true || this.config.has_background === true;
+    const has_divider = this.config.divider === true || header_settings.divider === true;
+    const icon_color = this.config.icon_color || header_settings.icon_color || '';
     const badges = this.config.badges || [];
 
     return html`
       ${this.renderStyle('room-status-card.css')}
-      <ha-card class="${show_background ? 'has-background' : 'no-background'}">
+      <ha-card class="${show_background ? 'has-background' : 'no-background'} ${has_divider ? 'has-divider' : ''}" style="${icon_color ? `--room-icon-color: ${icon_color};` : ''}">
         <div class="card-content ${heading_style}">
           <div class="header_container ${heading_style} ${this.config.entity ? 'clickable' : ''}" @click=${(e) => this._handleTap(e, this.config.entity)}>
           ${show_icon ? html`<ha-icon .icon="${this.config.icon || 'mdi:home'}"></ha-icon>` : ''}

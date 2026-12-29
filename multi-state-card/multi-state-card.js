@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.46';
 
 /**
  * MultiStateCard
@@ -108,6 +108,89 @@ class MultiStateCard extends HAControlBase {
     };
   }
 
+  _getWatchedEntities(config) {
+    const ents = new Set(super._getWatchedEntities(config) || []);
+    for (const entConf of (config?.entities || [])) {
+      if (typeof entConf === 'string') {
+        ents.add(entConf);
+      } else if (entConf && typeof entConf === 'object') {
+        if (entConf.entity) ents.add(entConf.entity);
+        if (entConf.corner_badge_entity) ents.add(entConf.corner_badge_entity);
+        if (Array.isArray(entConf.features)) {
+          for (const feat of entConf.features) {
+            if (feat?.entity) ents.add(feat.entity);
+          }
+        }
+      }
+    }
+    try {
+      const serialized = JSON.stringify(config || {});
+      const rx = /hass\.states\[['"]([a-z0-9_]+\.[a-z0-9_]+)['"]\]/gi;
+      let match;
+      while ((match = rx.exec(serialized)) !== null) {
+        if (match[1]) ents.add(match[1]);
+      }
+    } catch (_) { /* ignore non-serializable config */ }
+    return Array.from(ents);
+  }
+
+  _resolveTileRole(entConf, stateObj) {
+    if (!entConf || typeof entConf !== 'object') return '';
+    const validRoles = new Set(['sky', 'ok', 'teal', 'amber', 'orange', 'purple', 'danger', 'off']);
+    if (entConf.tile_color_expression) {
+      const evaluated = String(this._evalExpression(entConf.tile_color_expression, stateObj) || '').toLowerCase().trim();
+      if (validRoles.has(evaluated)) return evaluated;
+    }
+    if (entConf.state_tile_colors && typeof entConf.state_tile_colors === 'object' && stateObj) {
+      const stKey = String(stateObj.state ?? '').toLowerCase();
+      for (const [k, v] of Object.entries(entConf.state_tile_colors)) {
+        if (String(k).toLowerCase() === stKey) {
+          const role = String(v || '').toLowerCase().trim();
+          if (validRoles.has(role)) return role;
+        }
+      }
+    }
+    if (entConf.tile_color) {
+      const role = String(entConf.tile_color).toLowerCase().trim();
+      if (validRoles.has(role)) return role;
+    }
+    return '';
+  }
+
+  _resolveCornerBadge(entConf, stateObj) {
+    if (!entConf || typeof entConf !== 'object') return null;
+    let text = '';
+    if (entConf.corner_badge_expression) {
+      const val = this._evalExpression(entConf.corner_badge_expression, stateObj);
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        text = String(val).trim();
+      }
+    } else if (entConf.corner_badge_entity) {
+      const cbObj = this.hass?.states?.[entConf.corner_badge_entity];
+      const raw = cbObj?.state;
+      if (raw !== undefined && raw !== null && !['unknown', 'unavailable', 'none', ''].includes(String(raw).toLowerCase())) {
+        const minVal = entConf.corner_badge_min;
+        const num = parseFloat(raw);
+        if (minVal !== undefined && !isNaN(num) && num <= Number(minVal)) {
+          return null;
+        }
+        const display = !isNaN(num) && entConf.corner_badge_round !== false ? String(Math.round(num)) : String(raw);
+        text = `${display}${entConf.corner_badge_suffix || ''}`;
+      }
+    }
+    if (!text) return null;
+    const validCbColors = new Set(['ok', 'sky', 'amber', 'danger', 'teal', 'purple']);
+    let color = '';
+    if (entConf.corner_badge_color_expression) {
+      const evaluated = String(this._evalExpression(entConf.corner_badge_color_expression, stateObj) || '').toLowerCase().trim();
+      if (validCbColors.has(evaluated)) color = evaluated;
+    } else if (entConf.corner_badge_color) {
+      const role = String(entConf.corner_badge_color).toLowerCase().trim();
+      if (validCbColors.has(role)) color = role;
+    }
+    return { text, color };
+  }
+
   /**
    * Renders the custom card's HTML template.
    * Maps out buttons and embedded renderer features.
@@ -118,12 +201,17 @@ class MultiStateCard extends HAControlBase {
   render() {
     if (!this.config?.entities || !this.hass) return this.renderError(this._localize('no_entities'));
 
-    const layoutClass = this.config.layout === 'column' ? 'layout-column' : 'layout-row';
+    const isFlat = this.config.flat === true;
+    const cols = parseInt(this.config.columns, 10);
+    const hasGridCols = Number.isFinite(cols) && cols >= 1;
+    const layoutClass = hasGridCols ? 'layout-grid' : (this.config.layout === 'column' ? 'layout-column' : 'layout-row');
+    const gridStyle = hasGridCols ? `grid-template-columns: repeat(${cols}, minmax(0, 1fr));` : '';
+    const isDividerMode = this.config.divider_mode === true;
 
     return html`
       ${this.renderStyle('multi-state-card.css')}
-      <ha-card>
-        <div class="content-container ${layoutClass}">
+      <ha-card class="${isFlat ? 'is-flat' : ''}">
+        <div class="content-container ${layoutClass} ${isDividerMode ? 'is-divider-mode' : ''}" style="${gridStyle}">
       ${(this.config.entities || [])
         .map(entConf => {
           const entityId = (typeof entConf === 'string' ? entConf : entConf.entity);
@@ -148,27 +236,53 @@ class MultiStateCard extends HAControlBase {
           const hasTap = typeof entConf === 'object' && entConf.tap_action && entConf.tap_action.action && entConf.tap_action.action !== 'none';
           const hasHold = typeof entConf === 'object' && entConf.hold_action && entConf.hold_action.action && entConf.hold_action.action !== 'none';
           const isActionable = hasTap || hasHold;
+          const tileRole = this._resolveTileRole(entConf, stateObj);
+          const tileAnim = (typeof entConf === 'object' && entConf.tile_animation_expression)
+            ? String(this._evalExpression(entConf.tile_animation_expression, stateObj) || '').trim()
+            : '';
+          const isHorizontal = (typeof entConf === 'object' && entConf.horizontal !== undefined)
+            ? entConf.horizontal === true
+            : this.config.horizontal === true;
+          const cornerBadge = this._resolveCornerBadge(entConf, stateObj);
+          const renderedFeatures = (typeof entConf === 'object' && entConf?.features && Array.isArray(entConf.features))
+            ? entConf.features.filter(featureConfig => {
+              if (featureConfig.condition) {
+                return !!this._evalExpression(featureConfig.condition, stateObj);
+              }
+              return true;
+            }).map(featureConfig => html`
+              <feature-renderer-card
+                .hass=${this.hass}
+                .config=${featureConfig}
+                .stateObj=${stateObj}
+              ></feature-renderer-card>
+            `)
+            : '';
+
+          if (isDividerMode) {
+            return html`<div class="multi-state-entity is-divider-entity">
+              <div class="live-divider ${tileRole ? `d-${tileRole}` : ''} ${tileAnim}"
+                   @click="${() => this._runAction(entConf, 'tap', isDisabled)}">
+                <span class="live-divider-line"></span>
+                <span class="live-divider-pill">
+                  <span class="status-dot"></span>
+                  ${renderedFeatures}
+                </span>
+                <span class="live-divider-line"></span>
+              </div>
+            </div>`;
+          }
 
           return html`<div class="multi-state-entity">
             <div
-              class="btn ${applyUnavailableStyle ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
+              class="btn ${tileRole ? `t-${tileRole}` : ''} ${tileAnim} ${isHorizontal ? 'is-horizontal' : ''} ${applyUnavailableStyle ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
               @click="${() => this._runAction(entConf, 'tap', isDisabled)}"
               @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold', isDisabled); }}"
             >
-              ${(typeof entConf === 'object' && entConf?.features && Array.isArray(entConf.features)) ? html`
+              ${cornerBadge ? html`<span class="corner-pill ${cornerBadge.color}">${cornerBadge.text}</span>` : ''}
+              ${renderedFeatures ? html`
                 <div class="features-container">
-                  ${entConf.features.filter(featureConfig => {
-            if (featureConfig.condition) {
-              return !!this._evalExpression(featureConfig.condition, stateObj);
-            }
-            return true;
-          }).map(featureConfig => html`
-                    <feature-renderer-card
-                      .hass=${this.hass}
-                      .config=${featureConfig}
-                      .stateObj=${stateObj}
-                    ></feature-renderer-card>
-                  `)}
+                  ${renderedFeatures}
                 </div>
               ` : ''}
             </div>

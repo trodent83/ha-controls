@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.9';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.10';
 
 /**
  * Pure single-path SVG icon definitions (24x24 viewBox, stroke-only) so room icons render
@@ -257,6 +257,7 @@ class FloorplanSvgCard extends HAControlBase {
     }
     ents.add(this.config?.weather_entity || "weather.forecast_home");
     if (this.config?.vacuum_entity) ents.add(this.config.vacuum_entity);
+    if (this.config?.battery_entity) ents.add(this.config.battery_entity);
     if (this.config?.output_entity) ents.add(this.config.output_entity);
     if (this.config?.currently_cleaning_entity) ents.add(this.config.currently_cleaning_entity);
     if (this.config?.readonly_entity) ents.add(this.config.readonly_entity);
@@ -599,12 +600,25 @@ class FloorplanSvgCard extends HAControlBase {
       </svg>`;
     });
 
+    const activeRoom = (mode === "robot" && activeSeg !== null)
+      ? fp.rooms.find(rm => !rm.linkedTo && !rm.ext && !rm.stairs && this._getRoomSegmentId(rm.id) === activeSeg) || null
+      : null;
     const dockEl = mode === "robot" ? html`<svg overflow="visible">
       <g>
         <rect x="${fp.dock.x - 10}" y="${fp.dock.y - 6}" width="20" height="12" rx="3"
               fill="${fp.dock.future ? '#1e293b' : 'rgba(56, 189, 248, 0.25)'}"
               stroke="${fp.dock.future ? '#64748b' : '#38bdf8'}" stroke-width="1.2"></rect>
-        <circle cx="${fp.dock.x}" cy="${fp.dock.y}" r="3" fill="${fp.dock.future ? '#64748b' : '#38bdf8'}"></circle>
+        <circle cx="${fp.dock.x}" cy="${fp.dock.y}" r="3"
+                fill="${fp.dock.future ? '#64748b' : '#38bdf8'}"
+                display="${activeRoom ? 'none' : 'inline'}"></circle>
+      </g>
+      <g display="${activeRoom ? 'inline' : 'none'}">
+        <circle cx="${activeRoom ? activeRoom.x + activeRoom.w / 2 + 16 : 0}"
+                cy="${activeRoom ? activeRoom.y + activeRoom.h / 2 - 12 : 0}"
+                r="13" fill="#10b981" fill-opacity="0.28" class="fp-radar"></circle>
+        <circle cx="${activeRoom ? activeRoom.x + activeRoom.w / 2 + 16 : 0}"
+                cy="${activeRoom ? activeRoom.y + activeRoom.h / 2 - 12 : 0}"
+                r="6.5" fill="#070d19" stroke="#10b981" stroke-width="2.2"></circle>
       </g>
     </svg>` : "";
 
@@ -691,9 +705,14 @@ class FloorplanSvgCard extends HAControlBase {
       ? (isVacOnly ? `${this._loc("future_slot", "Future")} · ${vacOnlyLabel}` : this._loc("future_slot", "Future"))
       : `Dock: ${fp.dock.room}${isVacOnly ? ` · ${vacOnlyLabel}` : ""}`;
 
+    const batRaw = this.config?.battery_entity ? parseFloat(this.hass?.states?.[this.config.battery_entity]?.state) : NaN;
+    const hasBat = mode === "robot" && !isNaN(batRaw);
+    const batPct = hasBat ? Math.round(batRaw) : 0;
+    const isFlat = this.config.flat === true;
+
     return html`
       ${this.renderStyle('floorplan-svg-card.css')}
-      <ha-card>
+      <ha-card class="${isFlat ? 'is-flat' : ''}">
         <div class="fp-header">
           <div class="fp-title">
             <ha-icon icon="${mode === 'safety' ? 'mdi:shield-home' : mode === 'climate' ? 'mdi:thermometer' : 'mdi:robot-vacuum'}"></ha-icon>
@@ -719,6 +738,12 @@ class FloorplanSvgCard extends HAControlBase {
             ` : ''}
             ${mode === "robot" ? html`
               <span class="fp-pill ${fp.dock.future ? '' : 'sky'}">${dockBadgeText}</span>
+            ` : ''}
+            ${hasBat ? html`
+              <span class="fp-pill ${batPct < 40 ? 'amber' : 'ok'}">
+                <ha-icon icon="${batPct < 40 ? 'mdi:battery-30' : 'mdi:battery'}" style="--mdc-icon-size:12px;"></ha-icon>
+                ${batPct}%
+              </span>
             ` : ''}
             ${mode === "safety" ? html`
               ${safetySummary ? html`

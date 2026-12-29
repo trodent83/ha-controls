@@ -1,6 +1,8 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.3';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.4';
+
+const RAIN_CONDITIONS = new Set(["rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"]);
 
 // ---------------------------------------------------------------------------
 // Module-level helper functions shared between WeatherGridCard and WeatherGridCardDialog
@@ -92,7 +94,8 @@ class WeatherGridCard extends HAControlBase {
       _forecast: { state: true },
       _hourlyForecast: { state: true },
       _fetching: { state: true },
-      _selectedDay: { state: true }
+      _selectedDay: { state: true },
+      _nowTick: { state: true }
     };
   }
 
@@ -117,6 +120,8 @@ class WeatherGridCard extends HAControlBase {
     this._selectedDay = null;
     this._useSubscription = true;
     this._subToken = 0;
+    this._nowTick = Date.now();
+    this._clockTimer = null;
   }
 
   /**
@@ -133,9 +138,25 @@ class WeatherGridCard extends HAControlBase {
     }
     this.config = {
       max_days: 7,
-      mode: 'grid', // 'grid' or 'summary'
+      mode: 'grid', // 'grid', 'summary', or 'hero_rail'
       ...config
     };
+    this._syncClockTimer();
+  }
+
+  _syncClockTimer() {
+    if (this._clockTimer) {
+      clearInterval(this._clockTimer);
+      this._clockTimer = null;
+    }
+    if (this.isConnected && this.config?.mode === 'hero_rail' && this.config?.show_clock !== false) {
+      this._clockTimer = setInterval(() => {
+        this._nowTick = Date.now();
+      }, 1000);
+      if (typeof this._clockTimer?.unref === 'function') {
+        this._clockTimer.unref();
+      }
+    }
   }
 
   /**
@@ -144,10 +165,15 @@ class WeatherGridCard extends HAControlBase {
   connectedCallback() {
     super.connectedCallback();
     this._subscribeForecasts();
+    this._syncClockTimer();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    if (this._clockTimer) {
+      clearInterval(this._clockTimer);
+      this._clockTimer = null;
+    }
     this._unsubscribeForecasts();
     this._closeDetails();
   }
@@ -378,10 +404,135 @@ class WeatherGridCard extends HAControlBase {
 
     const mode = this.config.mode || 'grid';
 
+    if (mode === 'hero_rail') {
+      return this._renderHeroRail(stateObj);
+    }
     if (mode === 'summary') {
       return this._renderSummary(stateObj);
     }
     return this._renderGrid(stateObj);
+  }
+
+  /**
+   * Renders Studio Slate glowing Clock Hero + Weather -1h ... NOW ... +12h mini timeline rail.
+   */
+  _renderHeroRail(stateObj) {
+    const isFlat = this.config.flat === true;
+    const showClock = this.config.show_clock !== false;
+    const now = new Date(this._nowTick || Date.now());
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const lang = this.hass?.locale?.language || this.hass?.language || 'en';
+    const dateStr = now.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short' });
+    const floorSuffix = this.config.floor_label ? ` · ${this.config.floor_label}` : '';
+    const cond = String(stateObj.state || '').toLowerCase();
+    const isRaining = RAIN_CONDITIONS.has(cond);
+    const curTemp = stateObj.attributes?.temperature;
+    const curTempText = (curTemp !== undefined && curTemp !== null && Number.isFinite(Number(curTemp)))
+      ? `${Math.round(Number(curTemp))}°`
+      : '—';
+    const curIcon = getConditionIcon(cond);
+
+    const hourly = Array.isArray(this._hourlyForecast) ? this._hourlyForecast : [];
+    const nowMs = now.getTime();
+    const pips = [];
+    const slots = [
+      { targetHrs: 2, left: 28 },
+      { targetHrs: 5, left: 48 },
+      { targetHrs: 8, left: 68 },
+      { targetHrs: 11, left: 88 }
+    ];
+    if (hourly.length > 0) {
+      for (const slot of slots) {
+        const targetMs = nowMs + slot.targetHrs * 3600000;
+        let best = null;
+        let bestDiff = Infinity;
+        for (const h of hourly) {
+          const t = new Date(h.datetime).getTime();
+          if (Number.isNaN(t)) continue;
+          const diff = Math.abs(t - targetMs);
+          if (diff < bestDiff) { bestDiff = diff; best = h; }
+        }
+        if (best) {
+          const bd = new Date(best.datetime);
+          const bCond = String(best.condition || '').toLowerCase();
+          const bRain = RAIN_CONDITIONS.has(bCond);
+          const bTemp = best.temperature !== undefined && best.temperature !== null ? `${Math.round(Number(best.temperature))}°` : '—';
+          pips.push({
+            left: slot.left,
+            hour: String(bd.getHours()).padStart(2, '0'),
+            icon: getConditionIcon(bCond),
+            temp: bTemp,
+            cls: bRain ? 'sky' : (bCond === 'sunny' ? 'amber' : '')
+          });
+        }
+      }
+    } else if (Array.isArray(this._forecast) && this._forecast.length > 0) {
+      this._forecast.slice(0, 4).forEach((d, idx) => {
+        const dd = new Date(d.datetime);
+        const dCond = String(d.condition || '').toLowerCase();
+        const dRain = RAIN_CONDITIONS.has(dCond);
+        pips.push({
+          left: slots[idx]?.left ?? (28 + idx * 20),
+          hour: dd.toLocaleDateString(lang, { weekday: 'short' }).slice(0, 2),
+          icon: getConditionIcon(dCond),
+          temp: d.temperature !== undefined ? `${Math.round(Number(d.temperature))}°` : '—',
+          cls: dRain ? 'sky' : (dCond === 'sunny' ? 'amber' : '')
+        });
+      });
+    }
+
+    const openToday = () => {
+      const target = this._forecast?.[0] || {
+        datetime: now.toISOString(),
+        condition: stateObj.state,
+        temperature: curTemp
+      };
+      this._openDetails(target);
+    };
+
+    return html`
+      ${this.renderStyle('weather-grid-card.css')}
+      <ha-card class="hero-rail-card ${isFlat ? 'is-flat' : ''}">
+        ${showClock ? html`
+          <div class="clock-hero">
+            <div class="clock-time">${hh}<span class="clock-colon">:</span>${mm}</div>
+            <div class="clock-date"><ha-icon icon="mdi:calendar-today"></ha-icon>${dateStr}${floorSuffix}</div>
+          </div>
+        ` : ''}
+        <div class="hero-weather-wrap" @click="${openToday}" title="Tap for forecast details">
+          <div class="hero-weather-head">
+            <div class="hero-weather-now">
+              <span class="hero-medallion ${isRaining ? 'm-sky' : 'm-amber'}">
+                <ha-icon icon="${curIcon}"></ha-icon>
+              </span>
+              <span class="hero-temp">${curTempText}</span>
+            </div>
+            <span class="hero-pill ${isRaining ? 'danger' : 'sky'}">
+              <ha-icon icon="${isRaining ? 'mdi:weather-pouring' : 'mdi:clock-outline'}"></ha-icon>
+              ${isRaining ? 'Rain Guard Active' : 'Weather -1h … +12h'}
+            </span>
+          </div>
+          <div class="rail-wrap">
+            <div class="rail-past"></div>
+            <div class="rail-tick" style="left:45%;"></div>
+            <div class="rail-tick" style="left:75%;"></div>
+            <div class="rail-now"></div>
+            <span class="rail-lbl" style="left:6px;">-1h</span>
+            <span class="rail-lbl now" style="left:14%;">NOW</span>
+            <span class="rail-lbl" style="left:45%;transform:translateX(-50%);">+4h</span>
+            <span class="rail-lbl" style="left:75%;transform:translateX(-50%);">+8h</span>
+            <span class="rail-lbl" style="right:6px;">+12h</span>
+            ${pips.map(p => html`
+              <span class="rail-pip ${p.cls}" style="left:${p.left}%;">
+                <ha-icon icon="${p.icon}"></ha-icon>
+                <span>${p.hour}·${p.temp}</span>
+              </span>
+            `)}
+          </div>
+        </div>
+      </ha-card>
+    `;
   }
 
   /**
@@ -522,7 +673,9 @@ class WeatherGridCard extends HAControlBase {
       this._dialog = null;
     } else {
       // Fallback cleanup for stale dialogs
-      const existing = document.getElementById("weather-grid-card-dialog-instance");
+      const existing = (typeof document !== "undefined" && typeof document.getElementById === "function")
+        ? document.getElementById("weather-grid-card-dialog-instance")
+        : null;
       if (existing) existing.remove();
     }
   }

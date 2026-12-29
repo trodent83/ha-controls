@@ -7,15 +7,25 @@
 .event-row {
   display: flex;
   align-items: stretch;
-  padding: 8px;
+  margin: 4px 2px;
+  padding: 8px 10px;
+  background: #0f172a;
+  border: 1px solid #263248;
+  border-radius: 8px;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.event-row:hover {
+  background: #131c31;
+  border-color: #334155;
 }
 
 .event-row.has-badge {
-  border-left: 4px solid transparent;
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
-  padding-left: 8px;
+  border-left: 3px solid transparent;
+  border-top-left-radius: 8px;
+  border-bottom-left-radius: 8px;
+  padding-left: 9px;
 }
 
 /* Left date column */

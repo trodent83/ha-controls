@@ -3,12 +3,31 @@
    Styles row day groupings, date labels, and refresh/delete button tiles.
    ========================================================================== */
 
-/* Day grid horizontal flex row wrapper */
+/* Studio Slate Card Surface (Teal Accent matching Demo) */
+ha-card {
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(17, 24, 39, 0.96) 28%, rgba(13, 19, 32, 0.98) 100%);
+  border: 1px solid rgba(51, 65, 85, 0.65);
+  border-left: 3px solid #14b8a6;
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+}
+
+/* Day grid horizontal flex row wrapper (Studio Slate Task Card) */
 .task-row {
   display: flex;
   align-items: stretch;
-  padding: 8px;
+  margin: 5px 10px;
+  padding: 8px 10px;
+  background: #0f172a;
+  border: 1px solid #263248;
+  border-radius: 8px;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.task-row:hover {
+  background: #131c31;
+  border-color: #334155;
 }
 
 /* Left aligned date display container */
@@ -52,9 +71,7 @@
 
 /* Separator boundary line injected between day blocks */
 .day-separator {
-  margin: 8px 16px;
-  border-top-width: 1px;
-  border-top-style: solid;
+  display: none;
 }
 
 /* Content block wrapping individual task lines */
@@ -90,23 +107,26 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 16px 0 16px;
+  padding: 10px 12px 8px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #1e293b;
 }
 
 /* Title text block layout inside headers */
 .header-title {
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 24px;
-  color: var(--primary-text-color);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 20px;
+  color: #f8fafc;
   display: flex;
   align-items: center;
 }
 
 /* Header icon spacing override */
 .header-icon {
-  margin-right: 8px;
-  --mdc-icon-size: 20px;
+  margin-right: 7px;
+  --mdc-icon-size: 18px;
+  color: #14b8a6;
 }
 
 /* Compact live Show/Hide Completed toggle pill in card header */
@@ -162,15 +182,22 @@
   --mdc-icon-size: 16px;
 }
 
-/* Actions buttons tiles (reload list, delete completed) */
+/* Actions buttons tiles (reload list, delete completed — compact Studio Slate pills) */
 .tile-button {
   display: flex;
   align-items: center;
-  padding: 10px 12px;
-  margin: 8px;
-  border-radius: 12px;
+  padding: 6px 10px;
+  margin: 5px 10px 8px 10px;
+  border-radius: 7px;
+  background: #172033;
+  border: 1px solid #263248;
   cursor: pointer;
-  transition: background-color 0.2s;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.tile-button:hover {
+  background: #1e293b;
+  border-color: rgba(56, 189, 248, 0.42);
 }
 
 /* Round icon frame inside action tiles */
@@ -178,11 +205,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  margin-right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  margin-right: 10px;
   flex-shrink: 0;
+  --mdc-icon-size: 16px;
 }
 
 /* Info container layout block inside action tiles */
@@ -193,14 +221,15 @@
 
 /* Action title text */
 .tile-name {
-  font-weight: 500;
-  color: var(--primary-text-color);
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
 }
 
 /* Action description subtitle text */
 .tile-state {
-  font-size: 12px;
-  color: var(--secondary-text-color);
+  font-size: 10.5px;
+  color: #94a3b8;
 }
 
 /* Grayed out blocked button state */
@@ -247,14 +276,14 @@
   color: var(--primary-color) !important;
 }
 
-/* Fallback Modal styles for views outside fit-grid-layout */
+/* Fallback Modal styles for views outside fit-grid-layout (Studio Slate) */
 .popup-scrim {
   position: fixed;
   top: 0;
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(2, 6, 23, 0.80);
   z-index: 1000;
   cursor: pointer;
 }
@@ -272,7 +301,7 @@
   justify-content: center;
   align-items: center;
   pointer-events: auto;
-  animation: popup-appear 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: popup-appear 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
 @keyframes popup-appear {
@@ -288,28 +317,29 @@
 }
 
 .popup-card-wrapper {
-  background: var(--ha-card-background, var(--card-background-color, #1c1c1e));
-  border-radius: 16px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-  padding: 20px;
+  background: linear-gradient(180deg, #131c30 0%, #0d1424 100%);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 14px 16px;
   position: relative;
   overflow: auto;
-  border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1));
-  min-width: 320px;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  min-width: 340px;
   max-height: inherit;
 }
 
 .popup-header {
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1));
+  margin-bottom: 12px;
+  padding-bottom: 9px;
+  padding-right: 34px;
+  border-bottom: 1px solid #1e293b;
 }
 
 .popup-header h3 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--primary-text-color, #ffffff);
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
 }
 
 .popup-body {

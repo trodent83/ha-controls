@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
 
 /**
  * RadiatorControlCard
@@ -496,7 +496,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
 
     return html`
       ${this.renderStyle('radiator-control-card.css')}
-      <ha-card>
+      <ha-card class="${this.config.compact ? 'is-compact' : ''} ${this.config.flat ? 'is-flat' : ''}">
         <!-- Header Info -->
         <div class="header-container">
           <div class="title-area" @click="${() => this._handleAction({ action: 'more-info' })}" style="cursor: pointer;">

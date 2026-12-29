@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.42';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.43';
 
 /**
  * UniversalSelectCard
@@ -87,10 +87,12 @@ class UniversalSelectCard extends HAControlBase {
 
     const layoutClass = this.config.layout === 'column' ? 'layout-column' : 'layout-row';
     const lockedClass = isLocked ? 'locked' : '';
+    const compactClass = this.config.compact === true ? 'is-compact' : '';
+    const flatClass = this.config.flat === true ? 'is-flat' : '';
 
     return html`
       ${this.renderStyle('universal-select-card.css')}
-      <ha-card class="${layoutClass} ${lockedClass}">
+      <ha-card class="${layoutClass} ${lockedClass} ${compactClass} ${flatClass}">
         ${options.map(option => {
       const optCfg = this.config.options_config?.[option] || {};
       const isActive = stateObj.state === option;

@@ -1,11 +1,12 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.9';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.10';
 
 const KNOWN_KEYS = [
   "title", "mode", "floor", "default_layer", "show_floor_switcher",
   "show_toggle", "show_names", "vacuum_only",
   "vacuum_entity", "output_entity", "currently_cleaning_entity",
+  "battery_entity", "flat",
   "readonly_entity", "weather_entity", "safety_entity",
   "disabled_rooms", "room_map", "marker_entities", "climate_entities"
 ];

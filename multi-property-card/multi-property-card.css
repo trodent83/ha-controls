@@ -3,26 +3,37 @@
    Controls row/column grid systems, text overlays, and parameter displays.
    ========================================================================== */
 
-/* Main card outer wrapper */
+/* Main card outer wrapper (Studio Slate) */
 ha-card {
-  border-radius: var(--ha-card-border-radius, 12px);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #172033 0%, #101726 100%);
+  border: 1px solid #263248;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   overflow: hidden;
   padding: 0px !important;
   display: flex;
   flex-direction: column;
 }
 
+ha-card.is-flat {
+  background: #0f172a;
+  border: 1px solid #263248;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
 /* Individual entity items buttons */
 .btn {
   height: auto;
-  min-height: 48px;
+  min-height: 44px;
   display: flex;
   flex-direction: column; 
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  padding: 8px 4px;
-  transition: background 0.2s ease;
+  padding: 6px 6px;
+  border-radius: 6px;
+  transition: background 0.15s ease;
   -webkit-tap-highlight-color: transparent; /* Cleaner mobile tap response */
   flex: 1 1 0px; /* Even width distribution */
   min-width: 60px;
@@ -71,8 +82,9 @@ ha-card {
 /* Text label format rules */
 .label {
   font-size: 10px;
+  font-weight: 600;
   margin-top: 1px;
-  opacity: 0.6;
+  color: #94a3b8;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -85,8 +97,9 @@ ha-card {
   display: flex;
   align-items: baseline;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Measurement unit label typography overrides */

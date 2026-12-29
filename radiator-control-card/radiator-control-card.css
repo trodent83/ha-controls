@@ -22,6 +22,44 @@ ha-card {
   transition: border-color 180ms ease;
 }
 
+ha-card.is-flat {
+  background: transparent;
+  border: none;
+  border-top: 1px solid #1e293b;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 0 0 0 !important;
+}
+
+ha-card.is-compact {
+  gap: 7px;
+}
+
+ha-card.is-compact .target-controller {
+  padding: 2px 0;
+  gap: 12px;
+}
+
+ha-card.is-compact .adjust-btn {
+  width: 34px;
+  height: 34px;
+}
+
+ha-card.is-compact .target-value {
+  font-size: 22px;
+}
+
+ha-card.is-compact .mode-btn {
+  flex-direction: row;
+  padding: 6px 4px;
+  gap: 5px;
+}
+
+ha-card.is-compact .level-btn,
+ha-card.is-compact .lock-btn {
+  height: 30px;
+}
+
 /* Header */
 .header-container {
   display: flex;

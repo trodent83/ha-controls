@@ -23,7 +23,7 @@
   will-change: transform;
 }
 
-/* Default inline styling with no background box */
+/* Default inline styling with no background box (Studio Slate Section Header) */
 ha-card,
 ha-card.no-background {
   display: block;
@@ -34,14 +34,20 @@ ha-card.no-background {
   background: none !important;
   box-shadow: none !important;
   border: none !important;
+  border-radius: 0 !important;
 }
 
-/* Optional Studio Slate background box when show_background: true */
+ha-card.no-background.has-divider {
+  border-bottom: 1px solid #1e293b !important;
+  padding-bottom: 4px;
+}
+
+/* Optional Studio Slate chip-row box when show_background: true */
 ha-card.has-background {
-  background: var(--ha-card-background, var(--card-background-color, #111827)) !important;
-  border: 1px solid var(--ha-card-border-color, #263248) !important;
+  background: linear-gradient(180deg, #172033 0%, #101726 100%) !important;
+  border: 1px solid #263248 !important;
   border-radius: 8px !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
   transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
 }
 
@@ -60,60 +66,75 @@ ha-card.has-background {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
+  gap: 5px 8px;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
 }
 
-/* Default / Subtitle style card spacing */
-.card-content,
-.card-content.subtitle {
-  padding: 6px 12px !important;
+/* Inline section header spacing (flush inside Studio Slate panels) */
+ha-card.no-background .card-content,
+ha-card.no-background .card-content.subtitle {
+  padding: 2px 2px !important;
+  min-height: 28px;
+}
+
+/* Boxed chip-row spacing (e.g. X-Sense 17-detector rows) */
+ha-card.has-background .card-content,
+ha-card.has-background .card-content.subtitle {
+  padding: 6px 10px !important;
   min-height: 36px;
 }
 
 /* Title style card spacing */
 .card-content.title {
-  padding: 10px 14px !important;
-  min-height: 46px;
+  padding: 8px 12px !important;
+  min-height: 42px;
 }
 
 /* Left aligned room name icon/label container */
 .header_container {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
-/* Default / Subtitle style styling */
+/* Studio Slate crisp bright section header typography */
 .header_container,
 .header_container.subtitle {
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 24px;
-  color: var(--secondary-text-color);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--primary-text-color, #f8fafc);
+  letter-spacing: 0.12px;
 }
 
 .header_container ha-icon,
 .header_container.subtitle ha-icon {
-  --mdc-icon-size: 20px;
-  color: inherit;
+  --mdc-icon-size: 17px;
+  color: var(--room-icon-color, #38bdf8);
+  flex-shrink: 0;
+}
+
+ha-card.has-background .header_container ha-icon,
+ha-card.has-background .header_container.subtitle ha-icon {
+  --mdc-icon-size: 17px;
+  color: var(--room-icon-color, #94a3b8);
 }
 
 /* Title style overrides */
 .header_container.title {
-  font-size: 24px;
-  font-weight: 400;
-  line-height: 32px;
-  color: var(--primary-text-color);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 26px;
+  color: var(--primary-text-color, #f8fafc);
 }
 
 .header_container.title ha-icon {
-  --mdc-icon-size: 24px;
-  color: inherit;
+  --mdc-icon-size: 22px;
+  color: var(--room-icon-color, #38bdf8);
 }
 
 /* Title text typography rules */
@@ -121,8 +142,8 @@ ha-card.has-background {
   margin: 0;
   font-size: inherit;
   line-height: inherit;
-  font-weight: 600;
-  letter-spacing: -0.2px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -134,36 +155,37 @@ ha-card.has-background {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
   align-items: center;
   max-width: 100%;
   min-width: 0;
 }
 
-/* Individual status badge style */
+/* Individual Studio Slate status badge pill */
 .status_badge {
-  font-size: 0.85rem;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 2px 7px;
   white-space: nowrap;
   flex-shrink: 0;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(51, 65, 85, 0.65);
   /* Uses dynamic --badge-color variable determined by threshold configs in JS logic */
   color: var(--badge-color);
-  --mdc-icon-size: 16px;
-  transition: color 0.3s ease-in-out, background 0.3s ease-in-out;
+  --mdc-icon-size: 14px;
+  transition: color 0.25s ease-in-out, background 0.25s ease-in-out, border-color 0.25s ease-in-out;
   transform: translateZ(0); /* Added GPU layer composite loading */
 }
 
 /* Status badge icon overrides */
 .status_badge ha-icon {
   color: var(--badge-color);
-  --mdc-icon-size: 16px;
+  --mdc-icon-size: 14px;
 }
 
 /* Center nested feature elements vertically with icons */

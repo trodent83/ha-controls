@@ -70,6 +70,9 @@ await import("../radiator-control-card/radiator-control-card.js");
 await import("../floorplan-svg-card/floorplan-svg-card.js");
 await import("../vacuum-select-card/vacuum-select-card.js");
 await import("../task-list-card/task-list-card.js");
+await import("../calendar-list-card/calendar-list-card.js");
+await import("../room-status-card/room-status-card.js");
+await import("../multi-property-card/multi-property-card.js");
 
 describe("HA Controls Regression Suite", () => {
   beforeEach(() => {
@@ -111,7 +114,7 @@ describe("HA Controls Regression Suite", () => {
     assert.equal(card._checkThresholdMatch(12, 6), true);
 
     const rendered = card.render();
-    const itemTemplates = rendered.values[1];
+    const itemTemplates = rendered.values[2];
     // Item 0 (/eg-dashboard/1) must NOT match window.location.pathname (/eg-dashboard/10)
     assert.doesNotMatch(itemTemplates[0].values[0], /active/);
     assert.match(itemTemplates[1].values[0], /active/);
@@ -269,12 +272,12 @@ describe("HA Controls Regression Suite", () => {
     assert.equal(dispatched.length, 1);
     assert.equal(dispatched[0].type, "ll-custom");
 
-    // Render checks: disabled class, attribute counter value 7, and right-side actions rendered in values[2]
+    // Render checks: disabled class, attribute counter value 7, and right-side actions rendered in values[3]
     const rendered = card.render();
-    const itemTemplates = rendered.values[1];
+    const itemTemplates = rendered.values[2];
     assert.match(String(itemTemplates[0].values[1]), /disabled/);
     assert.equal(itemTemplates[1].values[10].values[1], 7);
-    assert.ok(rendered.values[2], "Right-side actions container should render");
+    assert.ok(rendered.values[3], "Right-side actions container should render");
 
     // Trigger action pill service call
     card._handleActionConfig(card.config.actions[0].tap_action, card.config.actions[0].entity);
@@ -628,12 +631,12 @@ describe("HA Controls Regression Suite", () => {
       ]
     });
     const dryRender = card.render();
-    assert.match(JSON.stringify(dryRender.values[2]), /"4°"/);
+    assert.match(JSON.stringify(dryRender.values[3]), /"4°"/);
 
     card.hass.states["weather.forecast_home"].state = "rainy";
     const rainRender = card.render();
-    assert.match(JSON.stringify(rainRender.values[2]), /"Rain"/);
-    assert.match(JSON.stringify(rainRender.values[2]), /"blink"/);
+    assert.match(JSON.stringify(rainRender.values[3]), /"Rain"/);
+    assert.match(JSON.stringify(rainRender.values[3]), /"blink"/);
   });
 
   it("TaskListCard: _toggleShowCompleted flips visibility dynamically without mutating config.show_completed", () => {
@@ -652,5 +655,171 @@ describe("HA Controls Regression Suite", () => {
     assert.equal(mockTask.config.show_completed, true);
     card._toggleShowCompleted();
     assert.equal(card._getEffectiveConfig().show_completed, false);
+  });
+
+  it("MultiStateCard: supports flat, columns, horizontal, semantic tile colors, corner badges, and divider_mode", () => {
+    const MultiCard = registry.get("multi-state-card");
+    const card = new MultiCard();
+    card.hass = {
+      states: {
+        "sensor.main_door_combined_state": { state: "Locked", attributes: {} },
+        "sensor.main_door_battery": { state: "82", attributes: {} },
+        "sensor.eg_robot_display_state": { state: "Docked", attributes: {} }
+      }
+    };
+    card.setConfig({
+      flat: true,
+      columns: 2,
+      horizontal: true,
+      entities: [
+        {
+          entity: "sensor.main_door_combined_state",
+          corner_badge_entity: "sensor.main_door_battery",
+          corner_badge_suffix: "%",
+          corner_badge_color: "ok",
+          state_tile_colors: { locked: "ok", open: "danger" },
+          features: []
+        }
+      ]
+    });
+    assert.deepEqual(card._getWatchedEntities(card.config).sort(), [
+      "sensor.main_door_battery",
+      "sensor.main_door_combined_state"
+    ]);
+    const json = JSON.stringify(card.render());
+    assert.match(json, /is-flat/);
+    assert.match(json, /layout-grid/);
+    assert.match(json, /repeat\(2, minmax\(0, 1fr\)\)/);
+    assert.match(json, /is-horizontal/);
+    assert.match(json, /t-ok/);
+    assert.match(json, /corner-pill/);
+    assert.match(json, /82%/);
+
+    // divider_mode
+    card.setConfig({
+      flat: true,
+      divider_mode: true,
+      entities: [{ entity: "sensor.eg_robot_display_state", state_tile_colors: { docked: "teal" }, features: [] }]
+    });
+    const divJson = JSON.stringify(card.render());
+    assert.match(divJson, /live-divider/);
+    assert.match(divJson, /d-teal/);
+  });
+
+  it("WeatherGridCard: hero_rail renders clock hero and -1h..+12h weather rail and cleans up clock timer", () => {
+    const WeatherCard = registry.get("weather-grid-card");
+    const card = new WeatherCard();
+    card.hass = {
+      language: "en",
+      states: { "weather.forecast_home": { state: "rainy", attributes: { temperature: 8.4 } } }
+    };
+    card.setConfig({ entity: "weather.forecast_home", mode: "hero_rail", show_clock: true, flat: true, floor_label: "EG" });
+    card._hourlyForecast = [
+      { datetime: new Date(Date.now() + 2 * 3600000).toISOString(), condition: "rainy", temperature: 7 },
+      { datetime: new Date(Date.now() + 5 * 3600000).toISOString(), condition: "cloudy", temperature: 6 }
+    ];
+    const json = JSON.stringify(card.render());
+    assert.match(json, /clock-hero/);
+    assert.match(json, /Rain Guard Active/);
+    assert.match(json, /rail-wrap/);
+    assert.match(json, /· EG/);
+
+    assert.ok(card._clockTimer, "hero_rail should initialize _clockTimer when connected");
+    card.disconnectedCallback();
+    assert.equal(card._clockTimer, null);
+  });
+
+  it("FloorplanSvgCard: renders battery pill and live pulsing active robot dot when cleaning", async () => {
+    const { FLOOR_PLANS } = await import("../floorplan-svg-card/floorplan-svg-card.js");
+    const FpCard = registry.get("floorplan-svg-card");
+    const card = new FpCard();
+    card.hass = {
+      states: {
+        "sensor.eg_cleaning_robot_battery_level": { state: "76" },
+        "input_number.eg_currently_cleaned": { state: "2" }
+      }
+    };
+    card.setConfig({
+      mode: "robot",
+      floor: "EG",
+      flat: true,
+      battery_entity: "sensor.eg_cleaning_robot_battery_level",
+      currently_cleaning_entity: "input_number.eg_currently_cleaned",
+      room_map: { living: 2, office: 3 }
+    });
+    const renderJson = JSON.stringify(card.render());
+    assert.match(renderJson, /is-flat/);
+    assert.match(renderJson, /76/);
+    const svgJson = JSON.stringify(card._renderSvg(FLOOR_PLANS.EG, false, []));
+    assert.match(svgJson, /fp-radar/);
+    assert.match(svgJson, /#10b981/);
+  });
+
+  it("NavigationBarCard: renders floor_badge when configured", () => {
+    const NavCard = registry.get("navigation-bar-card");
+    const card = new NavCard();
+    card.hass = { states: {} };
+    card.setConfig({ floor_badge: "EG", items: [] });
+    assert.match(JSON.stringify(card.render()), /nav-floor-badge/);
+    assert.match(JSON.stringify(card.render()), /"EG"/);
+  });
+
+  it("CalendarListCard: _sourceFilter filters rendered events by calendar entity and renders filter pills", () => {
+    const CalCard = registry.get("calendar-list-card");
+    const card = new CalCard();
+    card.hass = { states: {} };
+    card.config = {
+      title: "Calendar",
+      entities: [
+        { entity: "calendar.csalad", name: "Family", color: "#4caf50" },
+        { entity: "calendar.german_home", name: "Home", color: "#03a9f4" }
+      ]
+    };
+    const now = new Date();
+    card._events = [
+      { entity_id: "calendar.csalad", summary: "Dentist", start: now, end: now, isAllDay: false },
+      { entity_id: "calendar.german_home", summary: "Bin Pickup", start: now, end: now, isAllDay: false }
+    ];
+    card._sourceFilter = "all";
+    const allJson = JSON.stringify(card.render());
+    assert.match(allJson, /source-filter-seg/);
+    assert.match(allJson, /Dentist/);
+    assert.match(allJson, /Bin Pickup/);
+
+    card._sourceFilter = "calendar.csalad";
+    const famJson = JSON.stringify(card.render());
+    assert.match(famJson, /Dentist/);
+    assert.doesNotMatch(famJson, /Bin Pickup/);
+  });
+
+  it("Studio Slate Pass 2: MultiStateCard expression entity watcher, RoomStatusCard divider/icon_color, and MultiPropertyCard flat mode", () => {
+    const MultiCard = registry.get("multi-state-card");
+    const msc = new MultiCard();
+    const watched = msc._getWatchedEntities({
+      entities: [
+        {
+          entity: "sensor.front_load_washer_current_status",
+          corner_badge_expression: "parseFloat(hass.states['sensor.eg_washmachine_power_monitor_power']?.state) > 2 ? '10 W' : hass.states['sensor.eg_washmachine_power_monitor_summation_delivered']?.state",
+          features: [{ type: "custom:state-value-feature", entity: "sensor.washer_eta" }]
+        }
+      ]
+    });
+    assert.ok(watched.includes("sensor.eg_washmachine_power_monitor_power"));
+    assert.ok(watched.includes("sensor.eg_washmachine_power_monitor_summation_delivered"));
+    assert.ok(watched.includes("sensor.washer_eta"));
+
+    const RoomCard = registry.get("room-status-card");
+    const rsc = new RoomCard();
+    rsc.hass = { states: {} };
+    rsc.setConfig({ name: "Washroom", icon: "mdi:washing-machine", divider: true, icon_color: "#14b8a6", badges: [] });
+    const rscJson = JSON.stringify(rsc.render());
+    assert.match(rscJson, /has-divider/);
+    assert.match(rscJson, /--room-icon-color:\s*#14b8a6/);
+
+    const PropCard = registry.get("multi-property-card");
+    const mpc = new PropCard();
+    mpc.hass = { states: { "sensor.test_energy": { state: "12.4", attributes: { unit_of_measurement: "kWh" } } } };
+    mpc.setConfig({ flat: true, entities: [{ entity: "sensor.test_energy", name: "Energy" }] });
+    assert.match(JSON.stringify(mpc.render()), /is-flat/);
   });
 });

@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.0
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.47';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.48';
 
 /**
  * MultiPropertyCard
@@ -93,10 +93,11 @@ class MultiPropertyCard extends HAControlThresholdBase {
     if (!this.config?.entities || !this.hass) return this.renderError(this._localize('no_entities'));
 
     const layoutClass = this.config.layout === 'column' ? 'layout-column' : 'layout-row';
+    const isFlat = this.config.flat === true;
 
     return html`
       ${this.renderStyle('multi-property-card.css')}
-      <ha-card>
+      <ha-card class="${isFlat ? 'is-flat' : ''}">
         <div class="content-container ${layoutClass}">
       ${this.config.entities
         .filter(entConf => {

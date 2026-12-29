@@ -6,7 +6,7 @@ import "../feature-renderer-card/feature-renderer-card.js?v=0.1.42";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = "0.4.64";
+const VERSION = "0.4.65";
 
 /**
  * CalendarDayPopupCard

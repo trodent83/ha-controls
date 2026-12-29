@@ -13,7 +13,24 @@
   width: 100%;
   padding: 4px 12px;
   box-sizing: border-box;
-  background: none !important;
+  background: var(--ss-topbar-bg, #070b14) !important;
+  border: 1px solid var(--ss-border, #263248);
+  border-radius: 8px;
+}
+
+.nav-floor-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+  flex-shrink: 0;
 }
 
 .nav-items-well {

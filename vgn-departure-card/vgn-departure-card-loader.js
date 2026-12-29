@@ -6,7 +6,7 @@
 import { HAControlLoader } from "../ha-control-loader.js?v=0.6.0";
 
 // Cache-busting version parameter for script loading
-const VERSION = "2.0.1";
+const VERSION = "2.0.2";
 
 // Name of this loader module script
 const SCRIPT_NAME = "vgn-departure-card-loader.js";

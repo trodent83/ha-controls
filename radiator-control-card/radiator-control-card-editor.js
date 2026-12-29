@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
 
 /**
  * RadiatorControlCardEditor
@@ -72,7 +72,9 @@ class RadiatorControlCardEditor extends HAControlBase {
       "child_lock_entity",
       "power_entity",
       "tank_full_entity",
-      "tank_emptied_action"
+      "tank_emptied_action",
+      "compact",
+      "flat"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -162,6 +164,8 @@ class RadiatorControlCardEditor extends HAControlBase {
     if (this._config.power_entity !== undefined) cleaned.power_entity = this._config.power_entity;
     if (this._config.tank_full_entity !== undefined) cleaned.tank_full_entity = this._config.tank_full_entity;
     if (this._config.tank_emptied_action !== undefined) cleaned.tank_emptied_action = this._config.tank_emptied_action;
+    if (this._config.compact !== undefined) cleaned.compact = this._config.compact;
+    if (this._config.flat !== undefined) cleaned.flat = this._config.flat;
 
     this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;

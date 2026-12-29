@@ -14,13 +14,55 @@
   padding: 8px;
 }
 
-calendar-list-card-row {
-  display: block;
-  border-bottom: 1px solid var(--divider-color, rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.08));
+ha-card.ss-cal-card {
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(17, 24, 39, 0.96) 28%, rgba(13, 19, 32, 0.98) 100%);
+  border: 1px solid rgba(51, 65, 85, 0.65);
+  border-left: 3px solid #38bdf8;
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.075);
 }
 
-calendar-list-card-row:last-child {
-  border-bottom: none;
+ha-card.ss-cal-card.is-flat {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.source-filter-seg {
+  display: inline-flex;
+  border: 1px solid #263248;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0f172a;
+}
+
+.source-filter-seg button {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.source-filter-seg button + button {
+  border-left: 1px solid #1e293b;
+}
+
+.source-filter-seg button.active {
+  background: rgba(56, 189, 248, 0.18);
+  color: #bae6fd;
+}
+
+calendar-list-card-row {
+  display: block;
+}
+
+.day-separator {
+  display: none;
 }
 
 .empty-text {
@@ -52,49 +94,55 @@ calendar-list-card-row:last-child {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 16px 0 16px;
+  padding: 10px 12px 8px 12px;
+  border-bottom: 1px solid #1e293b;
 }
 
 .header-title {
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 24px;
-  color: var(--primary-text-color);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 20px;
+  color: #f8fafc;
   display: flex;
   align-items: center;
 }
 
 .header-icon {
-  margin-right: 8px;
-  --mdc-icon-size: 20px;
+  margin-right: 7px;
+  --mdc-icon-size: 18px;
+  color: #38bdf8;
 }
 
-/* Actions buttons tiles (reload list) */
+/* Actions buttons tiles (reload list — compact Studio Slate pill) */
 .tile-button {
   display: flex;
   align-items: center;
-  padding: 10px 12px;
-  margin: 8px;
-  border-radius: 12px;
+  padding: 6px 10px;
+  margin: 5px 10px 8px 10px;
+  border-radius: 7px;
+  background: #172033;
+  border: 1px solid #263248;
   cursor: pointer;
-  transition: background-color 0.2s;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .tile-button:hover {
-  background-color: rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.04);
+  background-color: #1e293b;
+  border-color: rgba(56, 189, 248, 0.42);
 }
 
 .tile-icon-container {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  margin-right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  margin-right: 10px;
   flex-shrink: 0;
-  background-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.1);
-  color: var(--primary-color);
+  background-color: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  --mdc-icon-size: 16px;
 }
 
 .tile-info {
@@ -103,13 +151,14 @@ calendar-list-card-row:last-child {
 }
 
 .tile-name {
-  font-weight: 500;
-  color: var(--primary-text-color);
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
 }
 
 .tile-state {
-  font-size: 12px;
-  color: var(--secondary-text-color);
+  font-size: 10.5px;
+  color: #94a3b8;
 }
 
 /* Spinning keyframes class trigger (for API load updates) */
@@ -139,29 +188,29 @@ calendar-list-card-row:last-child {
   color: var(--primary-color) !important;
 }
 
-/* Dialog/Modal Glassmorphic Overlay */
+/* Dialog/Modal Studio Slate Overlay */
 .dialog-overlay {
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
   width: var(--fit-popup-overlay-width, 100vw) !important;
   height: var(--fit-popup-overlay-height, 100vh) !important;
-  background-color: rgba(0, 0, 0, 0.45) !important;
+  background-color: rgba(2, 6, 23, 0.80) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
   z-index: 10000 !important;
-  animation: fadeIn 0.25s ease-out forwards;
+  animation: fadeIn 0.22s ease-out forwards;
   transform: scale(var(--fit-layout-scale, 1)) !important;
   transform-origin: top left !important;
 }
 
-/* Dialog Card container matching Lovelace themes */
+/* Dialog Card container matching Studio Slate modal */
 .dialog-card {
-  background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color))) !important;
-  border-radius: 16px !important;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3) !important;
-  border: 1px solid var(--divider-color) !important;
+  background: linear-gradient(180deg, #131c30 0%, #0d1424 100%) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(56, 189, 248, 0.38) !important;
   width: 90% !important;
   max-width: 480px !important;
   max-height: 85vh !important;
@@ -169,7 +218,7 @@ calendar-list-card-row:last-child {
   display: flex !important;
   flex-direction: column !important;
   transform-origin: center !important;
-  animation: scaleUp 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: scaleUp 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   box-sizing: border-box !important;
 }
 

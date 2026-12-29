@@ -6,7 +6,7 @@ import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.64';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.65';
 
 /**
  * CalendarGridCard

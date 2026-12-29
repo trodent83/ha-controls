@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.43';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
 
 /**
  * TaskListCardRow
@@ -170,6 +170,7 @@ class TaskListCardRow extends HAControlBase {
     const dateColor = this._getDueDateColor();
     const separatorColor = this.config.date_separator_color || 'transparent';
     const dateStyle = `${dateColor ? `color: ${dateColor};` : ''} border-right-color: ${separatorColor};`;
+    const rowUrgencyStyle = dateColor ? `border-left: 3px solid ${dateColor}; ` : '';
 
     let dueInDaysText = '';
     const diffDays = this.day.diffDays;
@@ -193,7 +194,7 @@ class TaskListCardRow extends HAControlBase {
     }
 
     return html`
-      <div class="task-row" style="${rowStyle}">
+      <div class="task-row" style="${rowUrgencyStyle}${rowStyle}">
         ${this.config.show_due_date ? (dateParts ? html`
             <div class="task-date" style="${dateStyle}">
                 <div class="weekday">${dateParts.weekday}</div>

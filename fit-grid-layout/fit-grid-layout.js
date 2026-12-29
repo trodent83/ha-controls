@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.24';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.25';
 
 /**
  * FitGridLayout
@@ -690,6 +690,10 @@ export class FitGridLayout extends HAControlBase {
       const justifySelf = viewLayout['justify-self'] || viewLayout.justify_self || viewLayout.justifySelf || '';
       const isScrollable = viewLayout.scrollable === true;
       const maxHeight = viewLayout['max-height'] || viewLayout.max_height || viewLayout.maxHeight || '';
+      const isPanel = viewLayout.panel === true;
+      const rawAccent = String(viewLayout.accent || '').toLowerCase();
+      const validAccents = new Set(['sky', 'teal', 'purple', 'ok', 'amber', 'orange', 'danger']);
+      const accentClass = validAccents.has(rawAccent) ? `ss-accent-${rawAccent}` : '';
 
       const style = `
             ${gridArea ? `grid-area: ${gridArea};` : ''}
@@ -703,7 +707,7 @@ export class FitGridLayout extends HAControlBase {
             box-sizing: border-box;
           `;
       return html`
-            <div class="grid-item-wrapper ${isScrollable ? 'is-scrollable' : ''}" style="${style}">
+            <div class="grid-item-wrapper ${isScrollable ? 'is-scrollable' : ''} ${isPanel ? 'ss-panel' : ''} ${accentClass}" style="${style}">
               ${card}
             </div>
           `;

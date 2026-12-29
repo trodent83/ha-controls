@@ -6,7 +6,7 @@ import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.34';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.35';
 
 /**
  * CalendarListCard
@@ -29,7 +29,8 @@ class CalendarListCard extends HAControlBase {
       config: {},
       _events: { state: true },
       _fetching: { state: true },
-      _selectedEvent: { state: true }
+      _selectedEvent: { state: true },
+      _sourceFilter: { state: true }
     };
   }
 
@@ -38,6 +39,7 @@ class CalendarListCard extends HAControlBase {
     this._events = [];
     this._fetching = false;
     this._selectedEvent = null;
+    this._sourceFilter = 'all';
     this._fetchTimer = null;
   }
 
@@ -124,6 +126,7 @@ class CalendarListCard extends HAControlBase {
     };
     this._events = [];
     this._selectedEvent = null;
+    this._sourceFilter = 'all';
     this._checkAndFetch();
   }
 
@@ -148,6 +151,7 @@ class CalendarListCard extends HAControlBase {
     if (changedProps.has('_events') ||
       changedProps.has('_fetching') ||
       changedProps.has('_selectedEvent') ||
+      changedProps.has('_sourceFilter') ||
       changedProps.has('config') ||
       changedProps.has('_strings')) {
       return true;
@@ -579,9 +583,17 @@ class CalendarListCard extends HAControlBase {
 
     let lastDate = null;
     let events = this._events || [];
+    const sourceFilter = this._sourceFilter || 'all';
+    if (sourceFilter !== 'all') {
+      events = events.filter(ev => ev.entity_id === sourceFilter);
+    }
     if (this.config.max_items !== undefined && this.config.max_items !== null && this.config.max_items !== '') {
       events = events.slice(0, parseInt(this.config.max_items));
     }
+    const sources = (this.config.entities || []).map(e => ({
+      id: typeof e === 'object' ? e.entity : e,
+      name: (typeof e === 'object' && e.name) ? e.name : (typeof e === 'object' ? e.entity : e)
+    })).filter(s => s.id);
     const maxHeight = typeof this.config.max_height === 'number'
       ? `${this.config.max_height}px`
       : (this.config.max_height || '');
@@ -589,13 +601,21 @@ class CalendarListCard extends HAControlBase {
     return html`
       ${this.renderStyle('calendar-list-card.css')}
       ${this.renderStyle('calendar-list-card-row.css')}
-      <ha-card>
-        ${this.config.title ? html`
+      <ha-card class="ss-cal-card ${this.config.flat ? 'is-flat' : ''}">
+        ${(this.config.title || sources.length > 1) ? html`
           <div class="header-row">
             <div class="header-title">
               ${this.config.icon ? html`<ha-icon class="header-icon" icon="${this.config.icon}"></ha-icon>` : ""}
-              ${this.config.title}
+              ${this.config.title || ''}
             </div>
+            ${sources.length > 1 ? html`
+              <div class="source-filter-seg">
+                <button type="button" class="${sourceFilter === 'all' ? 'active' : ''}" @click="${() => { this._sourceFilter = 'all'; }}">All</button>
+                ${sources.map(src => html`
+                  <button type="button" class="${sourceFilter === src.id ? 'active' : ''}" @click="${() => { this._sourceFilter = src.id; }}">${src.name}</button>
+                `)}
+              </div>
+            ` : ''}
           </div>
         ` : ""}
         
