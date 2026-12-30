@@ -9,6 +9,7 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, "..");
 
 const CARD_EDITOR_TAGS = [
+  ["appliance-activity-card/appliance-activity-card-editor.js", "appliance-activity-card-editor"],
   ["calendar-grid-card/calendar-grid-card-editor.js", "calendar-grid-card-editor"],
   ["calendar-list-card/calendar-list-card-editor.js", "calendar-list-card-editor"],
   ["feature-renderer-card/feature-renderer-editor-card.js", "feature-renderer-editor-card"],

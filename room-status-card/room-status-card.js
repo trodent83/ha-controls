@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.57';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.58';
 
 /**
  * RoomStatusCard
@@ -127,6 +127,25 @@ class RoomStatusCard extends HAControlBase {
     }
   }
 
+  _handleBadgeTap(ev, badgeConfig, entityId) {
+    if (ev) ev.stopPropagation();
+    const cfg = badgeConfig?.popup || badgeConfig?.tap_action;
+    if (cfg) {
+      if (cfg.action === "none") return;
+      if (cfg.action === "fire-dom-event") {
+        this.dispatchEvent(new CustomEvent("ll-custom", { detail: cfg, bubbles: true, composed: true }));
+      } else {
+        this.dispatchEvent(new CustomEvent("hass-action", {
+          detail: { config: { entity: entityId, tap_action: cfg }, action: "tap" },
+          bubbles: true,
+          composed: true
+        }));
+      }
+      return;
+    }
+    this._handleTap(null, entityId);
+  }
+
   /**
    * Renders the custom card's HTML template.
    * Generates header blocks and parses status badges list applying dynamic child features.
@@ -161,10 +180,24 @@ class RoomStatusCard extends HAControlBase {
       const entityId = badgeConfig.entity;
       const stateObj = entityId ? this.hass.states[entityId] : null;
 
-      const finalColor = badgeConfig.color || 'var(--primary-text-color)';
+      let finalColor = badgeConfig.color || 'var(--primary-text-color)';
+      if (badgeConfig.color_expression) {
+        try {
+          const evaluated = evaluateExpression(badgeConfig.color_expression, {
+            hass: this.hass,
+            entity: stateObj,
+            state: stateObj?.state,
+            attributes: stateObj?.attributes || {}
+          });
+          if (evaluated) finalColor = String(evaluated);
+        } catch (e) {
+          console.error("Error evaluating color_expression for badge", badgeConfig, e);
+        }
+      }
+      const isClickable = Boolean(entityId || badgeConfig.popup || badgeConfig.tap_action) && badgeConfig?.tap_action?.action !== 'none';
 
       return html`
-              <div class="status_badge ${entityId ? 'clickable' : ''}" style="--badge-color: ${finalColor}" @click=${(e) => this._handleTap(e, entityId)}>
+              <div class="status_badge ${isClickable ? 'clickable' : ''}" style="--badge-color: ${finalColor}" @click=${(e) => this._handleBadgeTap(e, badgeConfig, entityId)}>
                 ${(badgeConfig.features && Array.isArray(badgeConfig.features)) ? html`
                   ${badgeConfig.features.filter(featureConfig => {
         if (featureConfig.condition) {

@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.47';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.48';
 
 /**
  * MultiStateCard
@@ -24,6 +24,59 @@ class MultiStateCard extends HAControlBase {
    */
   static get properties() {
     return { ...super.properties, config: {} };
+  }
+
+  constructor() {
+    super();
+    this._holdTimer = null;
+    this._holdFired = false;
+  }
+
+  disconnectedCallback() {
+    this._cancelHold();
+    super.disconnectedCallback();
+  }
+
+  _cancelHold() {
+    if (this._holdTimer) {
+      clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+    }
+  }
+
+  _startHold(entConf, isDisabled) {
+    this._cancelHold();
+    this._holdFired = false;
+    if (isDisabled || !entConf || typeof entConf !== 'object') return;
+    const hasHold = entConf.hold_action && entConf.hold_action.action && entConf.hold_action.action !== 'none';
+    if (!hasHold) return;
+    this._holdTimer = setTimeout(() => {
+      this._holdTimer = null;
+      this._holdFired = true;
+      this._runAction(entConf, 'hold', isDisabled);
+    }, 500);
+  }
+
+  _handleTileClick(entConf, isDisabled) {
+    this._cancelHold();
+    if (this._holdFired) {
+      this._holdFired = false;
+      return;
+    }
+    this._runAction(entConf, 'tap', isDisabled);
+  }
+
+  _handleTileContextMenu(e, entConf, isDisabled) {
+    const hasHold = entConf && typeof entConf === 'object' && entConf.hold_action && entConf.hold_action.action && entConf.hold_action.action !== 'none';
+    if (hasHold && e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+    this._cancelHold();
+    if (this._holdFired) return;
+    if (hasHold) {
+      this._holdFired = true;
+      this._runAction(entConf, 'hold', isDisabled);
+    }
   }
 
   /**
@@ -295,8 +348,12 @@ class MultiStateCard extends HAControlBase {
             <div
               class="btn ${tileRole ? `t-${tileRole}` : ''} ${tileAnim} ${isHorizontal ? 'is-horizontal' : ''} ${applyUnavailableStyle ? 'is-unavailable' : ''} ${isDisabled ? 'is-disabled' : ''} ${!isActionable ? 'is-readonly' : ''}"
               style="${tileMinStyle}"
-              @click="${() => this._runAction(entConf, 'tap', isDisabled)}"
-              @contextmenu="${(e) => { e.preventDefault(); this._runAction(entConf, 'hold', isDisabled); }}"
+              @pointerdown="${(e) => { if (!e || e.button === undefined || e.button === 0) this._startHold(entConf, isDisabled); }}"
+              @pointerup="${() => this._cancelHold()}"
+              @pointercancel="${() => this._cancelHold()}"
+              @pointerleave="${() => this._cancelHold()}"
+              @click="${() => this._handleTileClick(entConf, isDisabled)}"
+              @contextmenu="${(e) => this._handleTileContextMenu(e, entConf, isDisabled)}"
             >
               ${cornerBadge ? html`<span class="corner-pill ${cornerBadge.color}">${cornerBadge.text}</span>` : ''}
               ${renderedFeatures ? html`

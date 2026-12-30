@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.3';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
 
 /**
  * RadiatorControlCard
@@ -61,6 +61,14 @@ class RadiatorControlCard extends HAControlThresholdBase {
     entities.add(this.config?.dehumidifier_entity || 'switch.dehumidifier_power_control');
     entities.add(this.config?.dehumidifier_run_time_entity || 'input_number.dehumidifier_run_time');
     entities.add(this.config?.dehumidifier_threshold_entity || 'input_number.dehumidifier_cleaning_threshold');
+    [
+      'input_number.washroom_auto_dehum_on_hum',
+      'input_number.washroom_auto_dehum_off_hum',
+      'input_number.washroom_temp_alert_low',
+      'input_number.washroom_temp_warn_low',
+      'input_number.washroom_temp_warn_high',
+      'input_number.washroom_temp_alert_high'
+    ].forEach(e => entities.add(e));
 
     const scanned = super._getWatchedEntities(config);
     if (Array.isArray(scanned)) {
@@ -401,11 +409,24 @@ class RadiatorControlCard extends HAControlThresholdBase {
     let currentTempText = "--";
     let badgeColor = "var(--secondary-text-color)";
 
+    const resolveTempColor = (tempVal) => {
+      const aLow = parseFloat(this.hass.states['input_number.washroom_temp_alert_low']?.state);
+      const wLow = parseFloat(this.hass.states['input_number.washroom_temp_warn_low']?.state);
+      const wHigh = parseFloat(this.hass.states['input_number.washroom_temp_warn_high']?.state);
+      const aHigh = parseFloat(this.hass.states['input_number.washroom_temp_alert_high']?.state);
+      if (Number.isFinite(aLow) && Number.isFinite(wLow) && Number.isFinite(wHigh) && Number.isFinite(aHigh)) {
+        if (tempVal < aLow || tempVal > aHigh) return "#ef4444";
+        if (tempVal < wLow || tempVal > wHigh) return "#f59e0b";
+        return "#10b981";
+      }
+      return this._getMatchedProperty(tempVal, this.config.temperature_thresholds, 'color');
+    };
+
     if (sensorState && sensorState.state !== "unavailable" && sensorState.state !== "unknown") {
       const currentTemp = parseFloat(sensorState.state);
       if (!isNaN(currentTemp)) {
         currentTempText = `${currentTemp.toFixed(1)} °C`;
-        const matchedColor = this._getMatchedProperty(currentTemp, this.config.temperature_thresholds, 'color');
+        const matchedColor = resolveTempColor(currentTemp);
         if (matchedColor) {
           badgeColor = matchedColor;
         }
@@ -414,7 +435,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
       const currentTemp = parseFloat(climateState.attributes.current_temperature);
       if (!isNaN(currentTemp)) {
         currentTempText = `${currentTemp.toFixed(1)} °C`;
-        const matchedColor = this._getMatchedProperty(currentTemp, this.config.temperature_thresholds, 'color');
+        const matchedColor = resolveTempColor(currentTemp);
         if (matchedColor) {
           badgeColor = matchedColor;
         }
@@ -545,7 +566,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
           ${(activeMode === 'Dehumidify' || isTankFull) ? html`
             <div class="compact-dehum-meta">
               <span class="compact-tank-text">Tank ${isNaN(runTime) ? '0.0' : runTime.toFixed(1)} / ${(threshold || 6).toFixed(0)} h</span>
-              <span class="compact-power-text">${powerVal !== null && !isNaN(powerVal) ? `${powerVal} W · ` : ''}&gt;60%&rarr;&lt;45%</span>
+              <span class="compact-power-text">${powerVal !== null && !isNaN(powerVal) ? `${powerVal} W · ` : ''}&gt;${Math.round(parseFloat(this.hass.states['input_number.washroom_auto_dehum_on_hum']?.state) || 60)}%&rarr;&lt;${Math.round(parseFloat(this.hass.states['input_number.washroom_auto_dehum_off_hum']?.state) || 45)}%</span>
             </div>
             <div class="dehumidifier-progress-bar-wrap compact-track">
               <div class="dehumidifier-progress-bar ${compactBarCls}" style="width: ${compactPct}%;"></div>
@@ -607,7 +628,21 @@ class RadiatorControlCard extends HAControlThresholdBase {
                 <span>${this._localize('door_open') !== 'door_open' ? this._localize('door_open') : 'Door Open'}</span>
               </div>
             ` : ''}
-            <div class="temp-badge" style="color: ${badgeColor};">
+            <div class="temp-badge"
+                 style="color: ${badgeColor}; cursor: pointer;"
+                 @click="${(e) => {
+                   e.stopPropagation();
+                   const cfg = this.config.sensor_tap_action;
+                   if (cfg) {
+                     if (cfg.action === 'fire-dom-event') {
+                       this.dispatchEvent(new CustomEvent('ll-custom', { detail: cfg, bubbles: true, composed: true }));
+                     } else {
+                       this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity: sensorEntity, tap_action: cfg }, action: 'tap' }, bubbles: true, composed: true }));
+                     }
+                   } else if (sensorEntity) {
+                     this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: sensorEntity }, bubbles: true, composed: true }));
+                   }
+                 }}">
               <ha-icon icon="mdi:thermometer"></ha-icon>
               <span>${currentTempText}</span>
             </div>

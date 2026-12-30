@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.0';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
 
 /**
  * Pure single-path SVG icon definitions (24x24 viewBox, stroke-only) so room icons render
@@ -60,7 +60,7 @@ const FLOOR_PLANS = {
       { id: "eg-tablet",    kind: "info",    glyph: "T", label: "Tab 20 WiFi (Corridor)", x: 159, y: 152 },
       { id: "eg-router",    kind: "info",    glyph: "N", label: "Router (EG Hall Alcove)", x: 296, y: 235 },
       { id: "eg-door",      kind: "opening", label: "Main Door",        x: 398, y: 170, entity: "binary_sensor.main_door" },
-      { id: "eg-clim",      kind: "climate", label: "EG Living T/H", zone: "living", x: 82,  y: 112, tempEntity: "sensor.eg_temparature_sensor_temperature", humEntity: "sensor.eg_temparature_sensor_humidity" },
+      { id: "eg-clim",      kind: "climate", label: "EG Living T/H", zone: "eg",     x: 82,  y: 112, tempEntity: "sensor.eg_temparature_sensor_temperature", humEntity: "sensor.eg_temparature_sensor_humidity" },
       { id: "eg-clim-st",   kind: "climate", label: "EG Stairs T/H", zone: "stairs", x: 361, y: 270, tempEntity: "sensor.stairwell_temperature_sensor_temperature", humEntity: "sensor.stairwell_temperature_sensor_humidity" }
     ]
   },
@@ -89,7 +89,7 @@ const FLOOR_PLANS = {
       { id: "o1-smoke-str", kind: "smoke",   label: "OG1 Stairs Smoke",        x: 398, y: 150, entity: "binary_sensor.smoke_alarm_sbs5015498072_0000000c_smoke_status" },
       { id: "o1-tablet",    kind: "info",    glyph: "T", future: true, label: "OG1 Tablet (Future)", x: 159, y: 152 },
       { id: "o1-gateway",   kind: "info",    glyph: "N", label: "UniFi Gateway (OG1)", x: 212, y: 163 },
-      { id: "o1-clim",      kind: "climate", label: "OG1 Living T/H", zone: "living", x: 82,  y: 112, tempEntity: "sensor.og_1_temperature_sensor_temperature", humEntity: "sensor.og_1_temperature_sensor_humidity" }
+      { id: "o1-clim",      kind: "climate", label: "OG1 Living T/H", zone: "og1", x: 82,  y: 112, tempEntity: "sensor.og_1_temperature_sensor_temperature", humEntity: "sensor.og_1_temperature_sensor_humidity" }
     ]
   },
   OG2: {
@@ -151,6 +151,228 @@ const FLOOR_PLANS = {
 
 const RAIN_CONDITIONS = new Set(["rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"]);
 
+const APPLIANCE_ACTIVE_STATES = new Set([
+  "detecting", "running", "rinsing", "spinning", "drying", "cooling",
+  "wrinkle_care", "steam_softening", "refreshing", "cool_down", "pause", "paused", "rinse_hold"
+]);
+const APPLIANCE_FINISH_STATES = new Set(["end", "finished"]);
+const APPLIANCE_ERROR_STATES = new Set(["error", "fault"]);
+
+/**
+ * Canonical per-zone Temperature & Humidity limit helper bindings + fallback defaults
+ * matching ha-scripts/helpers/climate_limits.yaml and climate_limits_seed_defaults.yaml 1:1.
+ */
+const CLIMATE_ZONE_LIMITS = {
+  eg: {
+    label: "EG Living Room",
+    tempEntity: "sensor.eg_temparature_sensor_temperature",
+    humEntity: "sensor.eg_temparature_sensor_humidity",
+    temp: {
+      helpers: [
+        "input_number.eg_temp_alert_low",
+        "input_number.eg_temp_warn_low",
+        "input_number.eg_temp_warn_high",
+        "input_number.eg_temp_alert_high"
+      ],
+      defaults: [19.0, 20.0, 22.5, 24.0],
+      mins: [5, 5, 10, 10],
+      maxs: [30, 30, 35, 38],
+      scale: [12, 30],
+      step: 0.5,
+      decimals: 1,
+      unit: "°C"
+    },
+    hum: {
+      helpers: [
+        "input_number.eg_hum_alert_low",
+        "input_number.eg_hum_warn_low",
+        "input_number.eg_hum_warn_high",
+        "input_number.eg_hum_alert_high"
+      ],
+      defaults: [30, 35, 45, 50],
+      mins: [10, 15, 20, 25],
+      maxs: [80, 80, 85, 95],
+      scale: [15, 75],
+      step: 1,
+      decimals: 0,
+      unit: "%"
+    }
+  },
+  og1: {
+    label: "OG1 Living Room",
+    tempEntity: "sensor.og_1_temperature_sensor_temperature",
+    humEntity: "sensor.og_1_temperature_sensor_humidity",
+    temp: {
+      helpers: [
+        "input_number.og1_temp_alert_low",
+        "input_number.og1_temp_warn_low",
+        "input_number.og1_temp_warn_high",
+        "input_number.og1_temp_alert_high"
+      ],
+      defaults: [19.0, 20.0, 22.5, 24.0],
+      mins: [5, 5, 10, 10],
+      maxs: [30, 30, 35, 38],
+      scale: [12, 30],
+      step: 0.5,
+      decimals: 1,
+      unit: "°C"
+    },
+    hum: {
+      helpers: [
+        "input_number.og1_hum_alert_low",
+        "input_number.og1_hum_warn_low",
+        "input_number.og1_hum_warn_high",
+        "input_number.og1_hum_alert_high"
+      ],
+      defaults: [30, 35, 45, 50],
+      mins: [10, 15, 20, 25],
+      maxs: [80, 80, 85, 95],
+      scale: [15, 75],
+      step: 1,
+      decimals: 0,
+      unit: "%"
+    }
+  },
+  stairs: {
+    label: "Stairwell",
+    tempEntity: "sensor.stairwell_temperature_sensor_temperature",
+    humEntity: "sensor.stairwell_temperature_sensor_humidity",
+    temp: {
+      helpers: [
+        "input_number.stairs_temp_alert_low",
+        "input_number.stairs_temp_warn_low",
+        "input_number.stairs_temp_warn_high",
+        "input_number.stairs_temp_alert_high"
+      ],
+      defaults: [10.0, 14.0, 22.0, 26.0],
+      mins: [2, 4, 10, 12],
+      maxs: [28, 30, 35, 38],
+      scale: [4, 32],
+      step: 0.5,
+      decimals: 1,
+      unit: "°C"
+    },
+    hum: {
+      helpers: [
+        "input_number.stairs_hum_alert_low",
+        "input_number.stairs_hum_warn_low",
+        "input_number.stairs_hum_warn_high",
+        "input_number.stairs_hum_alert_high"
+      ],
+      defaults: [30, 35, 60, 70],
+      mins: [10, 15, 20, 25],
+      maxs: [80, 80, 85, 95],
+      scale: [15, 85],
+      step: 1,
+      decimals: 0,
+      unit: "%"
+    }
+  },
+  washroom: {
+    label: "UG Washroom & Drying",
+    tempEntity: "sensor.sonoff_snzb_02d_temperature",
+    humEntity: "sensor.sonoff_snzb_02d_humidity",
+    temp: {
+      helpers: [
+        "input_number.washroom_temp_alert_low",
+        "input_number.washroom_temp_warn_low",
+        "input_number.washroom_temp_warn_high",
+        "input_number.washroom_temp_alert_high"
+      ],
+      defaults: [10.0, 15.0, 22.5, 25.0],
+      mins: [2, 4, 10, 12],
+      maxs: [28, 30, 35, 38],
+      scale: [4, 30],
+      step: 0.5,
+      decimals: 1,
+      unit: "°C",
+      auto: [
+        {
+          entity: "input_number.washroom_auto_heat_on_temp",
+          label: "Auto-Heat Start (<)",
+          sub: "Starts radiator below",
+          default: 10.0,
+          min: 4,
+          max: 22,
+          step: 0.5,
+          decimals: 1,
+          unit: "°C",
+          tone: "amber",
+          icon: "mdi:radiator",
+          pairEntity: "input_number.washroom_auto_heat_off_temp",
+          pairDefault: 18.0,
+          rel: "lt"
+        },
+        {
+          entity: "input_number.washroom_auto_heat_off_temp",
+          label: "Auto-Heat Stop (>)",
+          sub: "Stops radiator above",
+          default: 18.0,
+          min: 10,
+          max: 26,
+          step: 0.5,
+          decimals: 1,
+          unit: "°C",
+          tone: "ok",
+          icon: "mdi:radiator-off",
+          pairEntity: "input_number.washroom_auto_heat_on_temp",
+          pairDefault: 10.0,
+          rel: "gt"
+        }
+      ]
+    },
+    hum: {
+      helpers: [
+        "input_number.washroom_hum_alert_low",
+        "input_number.washroom_hum_warn_low",
+        "input_number.washroom_hum_warn_high",
+        "input_number.washroom_hum_alert_high"
+      ],
+      defaults: [30, 35, 58, 65],
+      mins: [10, 15, 25, 30],
+      maxs: [80, 80, 88, 95],
+      scale: [15, 85],
+      step: 1,
+      decimals: 0,
+      unit: "%",
+      auto: [
+        {
+          entity: "input_number.washroom_auto_dehum_on_hum",
+          label: "Auto-Dehum Start (>)",
+          sub: "Starts dehumidifier above",
+          default: 60,
+          min: 40,
+          max: 85,
+          step: 1,
+          decimals: 0,
+          unit: "%",
+          tone: "sky",
+          icon: "mdi:air-humidifier",
+          pairEntity: "input_number.washroom_auto_dehum_off_hum",
+          pairDefault: 45,
+          rel: "gt"
+        },
+        {
+          entity: "input_number.washroom_auto_dehum_off_hum",
+          label: "Auto-Dehum Stop (<)",
+          sub: "Stops dehumidifier below",
+          default: 45,
+          min: 30,
+          max: 75,
+          step: 1,
+          decimals: 0,
+          unit: "%",
+          tone: "ok",
+          icon: "mdi:air-humidifier-off",
+          pairEntity: "input_number.washroom_auto_dehum_on_hum",
+          pairDefault: 60,
+          rel: "lt"
+        }
+      ]
+    }
+  }
+};
+
 /**
  * Canonical registry of all 17 registered X-Sense detectors (16 Smoke + 1 CO)
  * matching xsense_overview.yaml and xsense_safety_health.yaml 1:1.
@@ -184,7 +406,11 @@ class FloorplanSvgCard extends HAControlBase {
       _layer: { state: true },
       _selectedMarkerId: { state: true },
       _xsenseModalOpen: { state: true },
-      _xsenseFilter: { state: true }
+      _xsenseFilter: { state: true },
+      _climateFocus: { state: true },
+      _climateModalZone: { state: true },
+      _unlatchConfirmArmed: { state: true },
+      _historySeries: { state: true }
     };
   }
 
@@ -195,10 +421,62 @@ class FloorplanSvgCard extends HAControlBase {
     this._selectedMarkerId = "";
     this._xsenseModalOpen = false;
     this._xsenseFilter = "all";
+    this._climateFocus = "temp";
+    this._climateModalZone = "";
+    this._unlatchConfirmArmed = false;
+    this._unlatchConfirmTimer = null;
+    this._historySeries = null;
+    this._historyFetchedAt = 0;
+    this._historyInFlight = false;
+    this._lastTimelineSig = "";
   }
 
   get translationPath() {
     return "/local/ha-controls/floorplan-svg-card/translations";
+  }
+
+  disconnectedCallback() {
+    this._clearUnlatchConfirm();
+    super.disconnectedCallback();
+  }
+
+  _clearUnlatchConfirm() {
+    if (this._unlatchConfirmTimer) {
+      clearTimeout(this._unlatchConfirmTimer);
+      this._unlatchConfirmTimer = null;
+    }
+    if (this._unlatchConfirmArmed) {
+      this._unlatchConfirmArmed = false;
+    }
+  }
+
+  _handleOpenDoorLatch() {
+    const states = this.hass?.states || {};
+    const doorId = this.config?.door_entity || "sensor.main_door_combined_state";
+    const doorNorm = String(states[doorId]?.state || "Unavailable").toLowerCase();
+    const canOpen = doorNorm === "locked" || doorNorm === "closed";
+    if (!canOpen) {
+      this._clearUnlatchConfirm();
+      return;
+    }
+    if (!this._unlatchConfirmArmed) {
+      if (this._unlatchConfirmTimer) clearTimeout(this._unlatchConfirmTimer);
+      this._unlatchConfirmArmed = true;
+      this._unlatchConfirmTimer = setTimeout(() => {
+        this._unlatchConfirmTimer = null;
+        this._unlatchConfirmArmed = false;
+      }, 4000);
+      return;
+    }
+    this._clearUnlatchConfirm();
+    if (!this.hass?.callService) return;
+    const openScript = this.config?.open_script || "script.door_open_latch";
+    const [domain, srv] = openScript.includes(".") ? openScript.split(".", 2) : ["script", openScript];
+    if (domain === "script") {
+      this.hass.callService("script", "turn_on", { entity_id: openScript });
+    } else {
+      this.hass.callService(domain, srv, {});
+    }
   }
 
   get translationVersion() {
@@ -245,6 +523,7 @@ class FloorplanSvgCard extends HAControlBase {
     }
     this._floor = this.config.floor;
     this._layer = this.config.default_layer || "all";
+    this._climateFocus = this.config.climate_focus === "hum" ? "hum" : "temp";
     const fp = FLOOR_PLANS[this._floor];
     this._selectedMarkerId = fp.markers[0]?.id || "";
   }
@@ -303,8 +582,38 @@ class FloorplanSvgCard extends HAControlBase {
         "sensor.office_hp_color_laser_mfp_179fnw_yellow_level",
         "sensor.office_hp_color_laser_mfp_179fnw_black_level",
         "sensor.og1_robot_display_state",
-        "sensor.og1_robot_battery_level"
+        "sensor.og1_robot_battery_level",
+        "sensor.front_load_washer_current_status",
+        "sensor.dryer_current_status",
+        "input_text.washer_finished_time",
+        "input_text.dryer_finished_time",
+        "binary_sensor.washer_needs_unload",
+        "binary_sensor.dryer_needs_unload",
+        "binary_sensor.washer_damp_warning"
       ].forEach(e => { if (e) ents.add(e); });
+    }
+    if (this.config?.mode === "door_camera") {
+      [
+        this.config.door_entity || "sensor.main_door_combined_state",
+        this.config.door_battery_entity || "sensor.main_door_battery",
+        this.config.camera_entity || "camera.main_entrance",
+        this.config.talk_entity
+      ].forEach(e => { if (e) ents.add(e); });
+    }
+    const addZoneWatched = (zk) => {
+      const z = CLIMATE_ZONE_LIMITS[zk];
+      if (!z) return;
+      ents.add(z.tempEntity);
+      ents.add(z.humEntity);
+      z.temp.helpers.forEach(h => ents.add(h));
+      z.hum.helpers.forEach(h => ents.add(h));
+      (z.temp.auto || []).forEach(a => ents.add(a.entity));
+      (z.hum.auto || []).forEach(a => ents.add(a.entity));
+    };
+    if (this.config?.mode === "climate_limits") {
+      addZoneWatched(this._resolveClimateZoneKey(this.config.climate_zone, this.config.floor));
+    } else if (this.config?.mode === "safety" || this.config?.mode === "safety_hub" || this.config?.mode === "climate") {
+      Object.keys(CLIMATE_ZONE_LIMITS).forEach(addZoneWatched);
     }
     ents.add(this.config?.weather_entity || "weather.forecast_home");
     if (this.config?.vacuum_entity) ents.add(this.config.vacuum_entity);
@@ -475,18 +784,8 @@ class FloorplanSvgCard extends HAControlBase {
       const hVal = hEnt ? parseFloat(this.hass?.states?.[hEnt]?.state) : NaN;
       const tStr = !isNaN(tVal) ? `${tVal.toFixed(1)}°` : "—";
       const hStr = !isNaN(hVal) ? `${Math.round(hVal)}%` : "—";
-      let sev = "sky";
-      const zone = m.zone || "living";
-      if (zone === "stairs") {
-        if ((!isNaN(tVal) && (tVal < 10 || tVal > 26)) || (!isNaN(hVal) && (hVal < 30 || hVal > 70))) sev = "danger";
-        else if ((!isNaN(tVal) && (tVal < 14 || tVal > 22)) || (!isNaN(hVal) && (hVal < 35 || hVal > 60))) sev = "amber";
-      } else if (zone === "washroom") {
-        if ((!isNaN(tVal) && (tVal < 10 || tVal > 25)) || (!isNaN(hVal) && (hVal < 35 || hVal > 65))) sev = "danger";
-        else if ((!isNaN(tVal) && (tVal < 14 || tVal > 21)) || (!isNaN(hVal) && (hVal < 40 || hVal > 60))) sev = "amber";
-      } else {
-        if ((!isNaN(tVal) && (tVal < 19 || tVal > 24)) || (!isNaN(hVal) && (hVal < 30 || hVal > 50))) sev = "danger";
-        else if ((!isNaN(tVal) && (tVal < 20 || tVal > 22.5)) || (!isNaN(hVal) && (hVal < 35 || hVal > 45))) sev = "amber";
-      }
+      const cEv = this._evalFloorClimate(m.zone || "living", tVal, hVal);
+      const sev = cEv.worst === "danger" ? "danger" : cEv.worst === "amber" ? "amber" : "sky";
       return { active: false, level: sev, text: `${tStr} · ${hStr}` };
     }
     if (m.kind === "info" && m.future) {
@@ -688,7 +987,15 @@ class FloorplanSvgCard extends HAControlBase {
       const dash = vis.dashed ? "2.2 1.8" : "none";
       if (m.kind === "climate") {
         return html`<svg overflow="visible">
-          <g class="fp-marker" @click="${() => { this._selectedMarkerId = m.id; this.requestUpdate(); }}">
+          <g class="fp-marker" @click="${() => {
+            if (this._selectedMarkerId === m.id) {
+              this._climateFocus = "temp";
+              this._climateModalZone = this._resolveClimateZoneKey(m.zone || "living", this._floor);
+            } else {
+              this._selectedMarkerId = m.id;
+            }
+            this.requestUpdate();
+          }}">
             <rect x="${m.x - 27}" y="${m.y - 8}" width="54" height="16" rx="6"
                   fill="#070d19" fill-opacity="0.92"
                   stroke="${stroke}" stroke-width="${isSelected ? 1.8 : 1.2}"></rect>
@@ -753,37 +1060,121 @@ class FloorplanSvgCard extends HAControlBase {
     }));
   }
 
+  _resolveClimateZoneKey(rawZone, floorHint) {
+    const z = String(rawZone || "").toLowerCase();
+    if (CLIMATE_ZONE_LIMITS[z]) return z;
+    if (z === "living") {
+      return String(floorHint || this._floor || "EG").toUpperCase() === "OG1" ? "og1" : "eg";
+    }
+    if (z === "ug") return "washroom";
+    if (z === "og1") return "og1";
+    return "eg";
+  }
+
+  _readZoneThresholds(zoneKey, metricKey) {
+    const z = CLIMATE_ZONE_LIMITS[this._resolveClimateZoneKey(zoneKey)];
+    const spec = z?.[metricKey];
+    if (!spec) return [0, 0, 100, 100];
+    const states = this.hass?.states || {};
+    return spec.helpers.map((eid, idx) => {
+      const n = parseFloat(states[eid]?.state);
+      return Number.isFinite(n) ? n : spec.defaults[idx];
+    });
+  }
+
+  _evalSingleClimateMetric(val, thresholds) {
+    if (!Number.isFinite(val)) return "ok";
+    const [aLow, wLow, wHigh, aHigh] = thresholds;
+    if (val < aLow || val > aHigh) return "danger";
+    if (val < wLow || val > wHigh) return "amber";
+    return "ok";
+  }
+
   _evalFloorClimate(zone, tempVal, humVal) {
-    let tCls = "ok";
-    let hCls = "ok";
-    if (!isNaN(tempVal)) {
-      if (zone === "washroom") {
-        if (tempVal < 10 || tempVal > 25) tCls = "danger";
-        else if (tempVal < 14 || tempVal > 21) tCls = "amber";
-      } else {
-        if (tempVal < 19 || tempVal > 24) tCls = "danger";
-        else if (tempVal < 20 || tempVal > 22.5) tCls = "amber";
-      }
-    }
-    if (!isNaN(humVal)) {
-      if (zone === "washroom") {
-        if (humVal < 35 || humVal > 65) hCls = "danger";
-        else if (humVal < 40 || humVal > 60) hCls = "amber";
-      } else {
-        if (humVal < 30 || humVal > 50) hCls = "danger";
-        else if (humVal < 35 || humVal > 45) hCls = "amber";
-      }
-    }
+    const zk = this._resolveClimateZoneKey(zone, this._floor);
+    const tLim = this._readZoneThresholds(zk, "temp");
+    const hLim = this._readZoneThresholds(zk, "hum");
+    const tCls = this._evalSingleClimateMetric(tempVal, tLim);
+    const hCls = this._evalSingleClimateMetric(humVal, hLim);
     const rank = { ok: 0, amber: 1, danger: 2 };
     const worst = rank[tCls] >= rank[hCls] ? tCls : hCls;
     const colorFor = (c) => c === "danger" ? "#fecaca" : c === "amber" ? "#fde68a" : "#a7f3d0";
-    return { worst, tCol: colorFor(tCls), hCol: colorFor(hCls) };
+    return { worst, tCls, hCls, tCol: colorFor(tCls), hCol: colorFor(hCls) };
+  }
+
+  updated(changedProps) {
+    super.updated(changedProps);
+    if (this.config?.mode === "safety_hub" && this.hass) {
+      this._maybeFetchTimelineHistory();
+    }
+  }
+
+  async _maybeFetchTimelineHistory() {
+    if (!this.hass || typeof this.hass.callApi !== "function" || this._historyInFlight) return;
+    const states = this.hass.states || {};
+    const trackedIds = [
+      "sensor.front_load_washer_current_status",
+      "sensor.dryer_current_status",
+      "binary_sensor.main_door",
+      "binary_sensor.washroom_side_door_sensor",
+      "binary_sensor.second_floor_livingroom",
+      "binary_sensor.second_floor_kitchen",
+      "binary_sensor.second_floor_bathroom",
+      "binary_sensor.second_floor_toilet",
+      ...XSENSE_DEVICES.map(d => d.entity)
+    ];
+    const sig = trackedIds.map(id => `${id}:${states[id]?.state ?? ""}:${states[id]?.last_changed ?? ""}`).join("|");
+    const nowMs = Date.now();
+    if (this._historySeries && sig === this._lastTimelineSig && (nowMs - this._historyFetchedAt) < 60000) {
+      return;
+    }
+
+    this._historyInFlight = true;
+    this._lastTimelineSig = sig;
+    try {
+      const startIso = new Date(nowMs - 12 * 3600000).toISOString();
+      const filterParam = encodeURIComponent(trackedIds.join(","));
+      const resp = await this.hass.callApi(
+        "GET",
+        `history/period/${encodeURIComponent(startIso)}?filter_entity_id=${filterParam}&minimal_response&no_attributes`
+      );
+      if (Array.isArray(resp)) {
+        const byEntity = {};
+        for (const series of resp) {
+          if (Array.isArray(series) && series.length > 0 && series[0]?.entity_id) {
+            byEntity[series[0].entity_id] = series;
+          }
+        }
+        this._historyFetchedAt = Date.now();
+        this._historySeries = byEntity;
+      }
+    } catch {
+      // Fall back gracefully to synchronous state/helper timestamps
+    } finally {
+      this._historyInFlight = false;
+    }
   }
 
   _getRecentSafetyActivity(raining) {
     const states = this.hass?.states || {};
     const nowMs = Date.now();
     const windowMs = 12 * 3600000;
+    const fmtHM = (ms) => {
+      const dt = new Date(ms);
+      return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+    };
+    const leftFor = (tsMs) => {
+      const age = Math.max(0, Math.min(windowMs, nowMs - tsMs));
+      return Math.max(6, Math.min(89, (1 - age / windowMs) * 94));
+    };
+    const parsePtMs = (pt) => {
+      if (!pt) return NaN;
+      if (pt.last_changed || pt.last_updated) return new Date(pt.last_changed || pt.last_updated).getTime();
+      if (typeof pt.lu === "number") return pt.lu * 1000;
+      if (typeof pt.lc === "number") return pt.lc * 1000;
+      return NaN;
+    };
+
     const candidates = [
       { floor: "EG",  markerId: "eg-door",      short: "Main",  entity: "binary_sensor.main_door", roof: false },
       { floor: "UG",  markerId: "ug-door",      short: "Side",  entity: "binary_sensor.washroom_side_door_sensor", roof: false },
@@ -795,46 +1186,231 @@ class FloorplanSvgCard extends HAControlBase {
     ];
 
     const events = [];
+    const histMap = this._historySeries;
+
     for (const c of candidates) {
       const st = states[c.entity];
       if (!st || ["unavailable", "unknown"].includes(st.state)) continue;
       const isOn = st.state === "on";
-      const tsStr = st.last_changed || st.last_updated;
-      const tsMs = tsStr ? new Date(tsStr).getTime() : NaN;
-      const ageMs = !isNaN(tsMs) ? (nowMs - tsMs) : Infinity;
-      if (!isOn && (ageMs < 0 || ageMs > windowMs)) continue;
+      const series = histMap?.[c.entity];
 
-      const dt = !isNaN(tsMs) ? new Date(tsMs) : new Date(nowMs);
-      const hhmm = `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
-      const clampedAge = Math.max(0, Math.min(windowMs, isFinite(ageMs) ? ageMs : 0));
-      const left = Math.max(6, Math.min(89, (1 - clampedAge / windowMs) * 94));
-      let cls = "ok past";
-      let bang = "";
-      if (isOn) {
-        if (c.alarm || (c.roof && raining)) {
-          cls = "danger sh-anim-pulse";
-          bang = "!";
-        } else {
-          cls = "amber";
+      if (Array.isArray(series) && series.length > 0) {
+        // Extract real 'on' transitions from 12h Recorder history (ignoring restart unavailable -> off noise)
+        let lastRealTs = NaN;
+        for (let i = 1; i < series.length; i++) {
+          const prev = String(series[i - 1]?.state ?? "").toLowerCase();
+          const curr = String(series[i]?.state ?? "").toLowerCase();
+          const ptMs = parsePtMs(series[i]);
+          if (isNaN(ptMs) || ptMs < nowMs - windowMs || ptMs > nowMs + 60000) continue;
+          if (curr === "on" && prev !== "on") {
+            lastRealTs = ptMs;
+          } else if (curr === "off" && prev === "on") {
+            lastRealTs = ptMs;
+          }
+        }
+        if (isOn && isNaN(lastRealTs)) {
+          const fallbackMs = parsePtMs(series[series.length - 1]) || new Date(st.last_changed || nowMs).getTime();
+          lastRealTs = isNaN(fallbackMs) ? nowMs : fallbackMs;
+        }
+        if (isNaN(lastRealTs)) continue;
+        const hhmm = fmtHM(lastRealTs);
+        let cls = "ok past";
+        let bang = "";
+        if (isOn) {
+          if (c.alarm || (c.roof && raining)) {
+            cls = "danger sh-anim-pulse";
+            bang = "!";
+          } else {
+            cls = "amber";
+          }
+        }
+        events.push({
+          floor: c.floor,
+          markerId: c.markerId,
+          entity: c.entity,
+          left: leftFor(lastRealTs),
+          sortMs: lastRealTs,
+          cls,
+          label: `${hhmm} ${c.short}${bang}`,
+          title: `${c.floor} · ${c.short} (${isOn ? "Active/Open" : "Cleared/Closed"} at ${hhmm})`
+        });
+      } else {
+        const tsStr = st.last_changed || st.last_updated;
+        const tsMs = tsStr ? new Date(tsStr).getTime() : NaN;
+        const ageMs = !isNaN(tsMs) ? (nowMs - tsMs) : Infinity;
+        if (!isOn && (ageMs < 0 || ageMs > windowMs)) continue;
+        const validMs = !isNaN(tsMs) ? tsMs : nowMs;
+        const hhmm = fmtHM(validMs);
+        let cls = "ok past";
+        let bang = "";
+        if (isOn) {
+          if (c.alarm || (c.roof && raining)) {
+            cls = "danger sh-anim-pulse";
+            bang = "!";
+          } else {
+            cls = "amber";
+          }
+        }
+        events.push({
+          floor: c.floor,
+          markerId: c.markerId,
+          entity: c.entity,
+          left: leftFor(validMs),
+          sortMs: validMs,
+          cls,
+          label: `${hhmm} ${c.short}${bang}`,
+          title: `${c.floor} · ${c.short} (${isOn ? "Active/Open" : "Cleared/Closed"} at ${hhmm})`
+        });
+      }
+    }
+
+    // Washer & Dryer Start / Finish / Error Events (UG Washroom)
+    const appliances = [
+      {
+        short: "Wash",
+        name: "Washer",
+        entity: "sensor.front_load_washer_current_status",
+        finHelper: "input_text.washer_finished_time",
+        needsUnloadEntity: "binary_sensor.washer_needs_unload",
+        dampEntity: "binary_sensor.washer_damp_warning"
+      },
+      {
+        short: "Dry",
+        name: "Dryer",
+        entity: "sensor.dryer_current_status",
+        finHelper: "input_text.dryer_finished_time",
+        needsUnloadEntity: "binary_sensor.dryer_needs_unload",
+        dampEntity: null
+      }
+    ];
+
+    for (const app of appliances) {
+      const curState = String(states[app.entity]?.state || "").toLowerCase();
+      const isCurrentlyActive = APPLIANCE_ACTIVE_STATES.has(curState);
+      const isCurrentlyError = APPLIANCE_ERROR_STATES.has(curState);
+      const needsUnload = APPLIANCE_FINISH_STATES.has(curState) || states[app.needsUnloadEntity]?.state === "on";
+      const isDamp = Boolean(app.dampEntity && states[app.dampEntity]?.state === "on");
+      const series = histMap?.[app.entity];
+      const appFinishTimes = [];
+      let latestStartMs = NaN;
+
+      if (Array.isArray(series) && series.length > 1) {
+        const extracted = [];
+        for (let i = 1; i < series.length; i++) {
+          const prev = String(series[i - 1]?.state ?? "").toLowerCase();
+          const curr = String(series[i]?.state ?? "").toLowerCase();
+          const ptMs = parsePtMs(series[i]);
+          if (isNaN(ptMs) || ptMs < nowMs - windowMs || ptMs > nowMs + 60000) continue;
+          if (["unavailable", "unknown"].includes(prev)) continue;
+
+          if (APPLIANCE_ACTIVE_STATES.has(curr) && !APPLIANCE_ACTIVE_STATES.has(prev)) {
+            extracted.push({ kind: "start", tsMs: ptMs });
+            latestStartMs = ptMs;
+          } else if (APPLIANCE_FINISH_STATES.has(curr) && !APPLIANCE_FINISH_STATES.has(prev)) {
+            extracted.push({ kind: "finish", tsMs: ptMs });
+            appFinishTimes.push(ptMs);
+          } else if (APPLIANCE_ERROR_STATES.has(curr) && !APPLIANCE_ERROR_STATES.has(prev)) {
+            extracted.push({ kind: "error", tsMs: ptMs });
+          }
+        }
+        const latestFinishMs = appFinishTimes.length > 0 ? appFinishTimes[appFinishTimes.length - 1] : NaN;
+        for (const ev of extracted) {
+          const hhmm = fmtHM(ev.tsMs);
+          if (ev.kind === "start") {
+            const activeRun = isCurrentlyActive && ev.tsMs === latestStartMs;
+            events.push({
+              floor: "UG",
+              markerId: "ug-leak",
+              entity: app.entity,
+              left: leftFor(ev.tsMs),
+              sortMs: ev.tsMs,
+              cls: activeRun ? "sky" : "sky past",
+              label: `${hhmm} ${app.short} ▶`,
+              title: `UG · ${app.name} Started at ${hhmm}`
+            });
+          } else if (ev.kind === "finish") {
+            const isLatestFinish = ev.tsMs === latestFinishMs;
+            const cls = isLatestFinish && needsUnload
+              ? (isDamp ? "amber" : "ok")
+              : "ok past";
+            events.push({
+              floor: "UG",
+              markerId: "ug-leak",
+              entity: app.entity,
+              left: leftFor(ev.tsMs),
+              sortMs: ev.tsMs,
+              cls,
+              label: `${hhmm} ${app.short} ✓`,
+              title: `UG · ${app.name} Finished at ${hhmm}${isLatestFinish && needsUnload ? (isDamp ? " (Damp — Needs Unload)" : " (Needs Unload)") : " (Unloaded)"}`
+            });
+          } else if (ev.kind === "error") {
+            events.push({
+              floor: "UG",
+              markerId: "ug-leak",
+              entity: app.entity,
+              left: leftFor(ev.tsMs),
+              sortMs: ev.tsMs,
+              cls: isCurrentlyError ? "danger sh-anim-pulse" : "amber past",
+              label: `${hhmm} ${app.short} !`,
+              title: `UG · ${app.name} Error at ${hhmm}`
+            });
+          }
+        }
+      } else if (isCurrentlyActive && states[app.entity]?.last_changed) {
+        const startMs = new Date(states[app.entity].last_changed).getTime();
+        if (!isNaN(startMs) && startMs >= nowMs - windowMs) {
+          const hhmm = fmtHM(startMs);
+          events.push({
+            floor: "UG",
+            markerId: "ug-leak",
+            entity: app.entity,
+            left: leftFor(startMs),
+            sortMs: startMs,
+            cls: "sky",
+            label: `${hhmm} ${app.short} ▶`,
+            title: `UG · ${app.name} Started at ${hhmm}`
+          });
         }
       }
-      events.push({
-        floor: c.floor,
-        markerId: c.markerId,
-        left,
-        sortMs: isNaN(tsMs) ? nowMs : tsMs,
-        cls,
-        label: `${hhmm} ${c.short}${bang}`,
-        title: `${c.floor} · ${c.short} (${isOn ? "Active/Open" : "Cleared/Closed"} at ${hhmm})`
-      });
+
+      // Synchronous helper fallback for today's recorded finish time (HH:MM)
+      const finRaw = String(states[app.finHelper]?.state || "").trim();
+      if (/^\d{1,2}:\d{2}$/.test(finRaw)) {
+        const [hStr, mStr] = finRaw.split(":");
+        const finDt = new Date(nowMs);
+        finDt.setHours(parseInt(hStr, 10), parseInt(mStr, 10), 0, 0);
+        let finMs = finDt.getTime();
+        if (finMs > nowMs + 60000) finMs -= 86400000;
+        const age = nowMs - finMs;
+        const alreadyPlotted = appFinishTimes.some(ms => Math.abs(ms - finMs) < 180000);
+        if (!alreadyPlotted && age >= -60000 && age <= windowMs && !isCurrentlyActive) {
+          const hhmm = `${String(parseInt(hStr, 10)).padStart(2, "0")}:${mStr}`;
+          events.push({
+            floor: "UG",
+            markerId: "ug-leak",
+            entity: app.entity,
+            left: leftFor(finMs),
+            sortMs: finMs,
+            cls: needsUnload ? (isDamp ? "amber" : "ok") : "ok past",
+            label: `${hhmm} ${app.short} ✓`,
+            title: `UG · ${app.name} Finished at ${hhmm}${needsUnload ? (isDamp ? " (Damp — Needs Unload)" : " (Needs Unload)") : " (Unloaded)"}`
+          });
+        }
+      }
     }
 
     events.sort((a, b) => a.sortMs - b.sortMs);
-    const trimmed = events.slice(-6);
-    // Spread adjacent pips by at least 9% so labels never collide horizontally
+    const trimmed = events.slice(-8);
+    // Bidirectional anti-overlap spacing so up to 8 pips never collide horizontally
+    const minGap = 8.4;
     for (let i = 1; i < trimmed.length; i++) {
-      if (trimmed[i].left - trimmed[i - 1].left < 9) {
-        trimmed[i].left = Math.min(90, trimmed[i - 1].left + 9);
+      if (trimmed[i].left - trimmed[i - 1].left < minGap) {
+        trimmed[i].left = Math.min(90, trimmed[i - 1].left + minGap);
+      }
+    }
+    for (let i = trimmed.length - 2; i >= 0; i--) {
+      if (trimmed[i + 1].left - trimmed[i].left < minGap) {
+        trimmed[i].left = Math.max(5.5, trimmed[i + 1].left - minGap);
       }
     }
     return trimmed;
@@ -976,7 +1552,7 @@ class FloorplanSvgCard extends HAControlBase {
     if (fl === "OG1") {
       const t = parseFloat(states["sensor.og_1_temperature_sensor_temperature"]?.state);
       const h = parseFloat(states["sensor.og_1_temperature_sensor_humidity"]?.state);
-      const cEv = this._evalFloorClimate("living", t, h);
+      const cEv = this._evalFloorClimate("og1", t, h);
       const rState = states["sensor.og1_robot_display_state"]?.state || "Docked";
       const rBat = states["sensor.og1_robot_battery_level"]?.state;
       return html`
@@ -989,13 +1565,17 @@ class FloorplanSvgCard extends HAControlBase {
             <span class="sh-pill pill-ok">${rState}${rBat && !isNaN(parseFloat(rBat)) ? ` · ${Math.round(parseFloat(rBat))}%` : ""}</span>
           </div>
           <div class="sh-g2">
-            <div class="sh-tile ${cEv.worst === 'danger' ? 't-danger' : cEv.worst === 'amber' ? 't-amber' : 't-ok'}" style="padding: 11px 8px; gap: 5px;">
+            <button type="button"
+                    class="sh-tile btn-tile ${cEv.worst === 'danger' ? 't-danger' : cEv.worst === 'amber' ? 't-amber' : 't-ok'}"
+                    style="padding: 11px 8px; gap: 5px;"
+                    title="Tap to configure OG1 Temperature &amp; Humidity limits"
+                    @click="${() => { this._climateFocus = 'temp'; this._climateModalZone = 'og1'; }}">
               <div class="sh-row" style="gap: 4px;">
-                <span class="sh-pill ${cEv.worst === 'danger' ? 'pill-danger' : cEv.worst === 'amber' ? 'pill-amber' : 'pill-ok'}">${!isNaN(t) ? `${t.toFixed(1)}°` : "—"}</span>
-                <span class="sh-pill ${cEv.worst === 'danger' ? 'pill-danger' : cEv.worst === 'amber' ? 'pill-amber' : 'pill-ok'}">${!isNaN(h) ? `${Math.round(h)}%` : "—"}</span>
+                <span class="sh-pill ${cEv.tCls === 'danger' ? 'pill-danger' : cEv.tCls === 'amber' ? 'pill-amber' : 'pill-ok'}">${!isNaN(t) ? `${t.toFixed(1)}°` : "—"}</span>
+                <span class="sh-pill ${cEv.hCls === 'danger' ? 'pill-danger' : cEv.hCls === 'amber' ? 'pill-amber' : 'pill-ok'}">${!isNaN(h) ? `${Math.round(h)}%` : "—"}</span>
               </div>
-              <span class="sh-xs sh-mono sh-muted">OG1 Living</span>
-            </div>
+              <span class="sh-xs sh-mono sh-muted">OG1 Living · Limits ⚙</span>
+            </button>
             <div class="sh-tile t-ok" style="padding: 11px 8px; gap: 5px;">
               <ha-icon icon="mdi:robot-vacuum" style="--mdc-icon-size: 22px;"></ha-icon>
               <span class="sh-mono sh-bold sh-bright">OG1 ${rState}</span>
@@ -1182,8 +1762,8 @@ class FloorplanSvgCard extends HAControlBase {
     const activityPips = this._getRecentSafetyActivity(raining);
 
     const floorClimateMap = {
-      OG1: ["living", "sensor.og_1_temperature_sensor_temperature", "sensor.og_1_temperature_sensor_humidity"],
-      EG:  ["living", "sensor.eg_temparature_sensor_temperature", "sensor.eg_temparature_sensor_humidity"],
+      OG1: ["og1", "sensor.og_1_temperature_sensor_temperature", "sensor.og_1_temperature_sensor_humidity"],
+      EG:  ["eg", "sensor.eg_temparature_sensor_temperature", "sensor.eg_temparature_sensor_humidity"],
       UG:  ["washroom", "sensor.sonoff_snzb_02d_temperature", "sensor.sonoff_snzb_02d_humidity"]
     };
 
@@ -1283,9 +1863,13 @@ class FloorplanSvgCard extends HAControlBase {
                       style="left: ${ev.left.toFixed(1)}%;"
                       title="${ev.title}"
                       @click="${() => {
-                        this._floor = ev.floor;
-                        this._layer = "all";
-                        this._selectedMarkerId = ev.markerId;
+                        if (this._floor === ev.floor && this._selectedMarkerId === ev.markerId && ev.entity) {
+                          this._openMoreInfo(ev.entity);
+                        } else {
+                          this._floor = ev.floor;
+                          this._layer = "all";
+                          this._selectedMarkerId = ev.markerId;
+                        }
                       }}">
                 ${ev.label}
               </button>
@@ -1366,6 +1950,18 @@ class FloorplanSvgCard extends HAControlBase {
                     <span class="sh-bold sh-bright sh-sm">${selMarker?.label || "Select sensor"}</span>
                   </div>
                   <div class="sh-row" style="gap: 5px;">
+                    ${selMarker?.kind === "climate" ? html`
+                      <button type="button"
+                              class="sh-btn"
+                              style="padding: 2px 8px; font-size: 10px;"
+                              @click="${() => {
+                                this._climateFocus = "temp";
+                                this._climateModalZone = this._resolveClimateZoneKey(selMarker.zone || "living", fl);
+                              }}">
+                        <ha-icon icon="mdi:tune-variant"></ha-icon>
+                        <span>Limits</span>
+                      </button>
+                    ` : ''}
                     <span class="sh-pill ${selState.level === 'danger' ? 'pill-danger' : selState.level === 'amber' ? 'pill-amber' : 'pill-ok'}">${selState.text}</span>
                     <span class="sh-pill pill-sky">${fl}</span>
                   </div>
@@ -1441,12 +2037,467 @@ class FloorplanSvgCard extends HAControlBase {
       </div>
 
       ${this._renderXsenseModal(audit)}
+      ${this._renderClimateModal()}
+    `;
+  }
+
+  _adjustClimateThreshold(zoneKey, metricKey, idx, delta) {
+    if (!this.hass?.callService) return;
+    const zk = this._resolveClimateZoneKey(zoneKey);
+    const spec = CLIMATE_ZONE_LIMITS[zk]?.[metricKey];
+    if (!spec) return;
+    const vals = this._readZoneThresholds(zk, metricKey);
+    const step = spec.step;
+    const entityId = spec.helpers[idx];
+    const stObj = this.hass.states?.[entityId];
+    const attrMin = Number.isFinite(parseFloat(stObj?.attributes?.min)) ? parseFloat(stObj.attributes.min) : spec.mins[idx];
+    const attrMax = Number.isFinite(parseFloat(stObj?.attributes?.max)) ? parseFloat(stObj.attributes.max) : spec.maxs[idx];
+    const lowBound = idx > 0 ? Math.max(attrMin, vals[idx - 1] + step) : attrMin;
+    const highBound = idx < 3 ? Math.min(attrMax, vals[idx + 1] - step) : attrMax;
+    if (lowBound > highBound) return;
+    const rawNext = Math.max(lowBound, Math.min(highBound, vals[idx] + delta * step));
+    const rounded = Math.round(rawNext / step) * step;
+    this.hass.callService("input_number", "set_value", {
+      entity_id: entityId,
+      value: Number(rounded.toFixed(spec.decimals))
+    });
+  }
+
+  _adjustAutoThreshold(autoSpec, delta) {
+    if (!this.hass?.callService || !autoSpec) return;
+    const states = this.hass.states || {};
+    const stObj = states[autoSpec.entity];
+    const cur = Number.isFinite(parseFloat(stObj?.state)) ? parseFloat(stObj.state) : autoSpec.default;
+    const pairVal = Number.isFinite(parseFloat(states[autoSpec.pairEntity]?.state))
+      ? parseFloat(states[autoSpec.pairEntity].state)
+      : autoSpec.pairDefault;
+    const attrMin = Number.isFinite(parseFloat(stObj?.attributes?.min)) ? parseFloat(stObj.attributes.min) : autoSpec.min;
+    const attrMax = Number.isFinite(parseFloat(stObj?.attributes?.max)) ? parseFloat(stObj.attributes.max) : autoSpec.max;
+    const lowBound = autoSpec.rel === "gt" ? Math.max(attrMin, pairVal + autoSpec.step) : attrMin;
+    const highBound = autoSpec.rel === "lt" ? Math.min(attrMax, pairVal - autoSpec.step) : attrMax;
+    if (lowBound > highBound) return;
+    const rawNext = Math.max(lowBound, Math.min(highBound, cur + delta * autoSpec.step));
+    const rounded = Math.round(rawNext / autoSpec.step) * autoSpec.step;
+    this.hass.callService("input_number", "set_value", {
+      entity_id: autoSpec.entity,
+      value: Number(rounded.toFixed(autoSpec.decimals))
+    });
+  }
+
+  _resetClimateDefaults(zoneKey, metricKey) {
+    if (!this.hass?.callService) return;
+    const zk = this._resolveClimateZoneKey(zoneKey);
+    const spec = CLIMATE_ZONE_LIMITS[zk]?.[metricKey];
+    if (!spec) return;
+    spec.helpers.forEach((eid, idx) => {
+      this.hass.callService("input_number", "set_value", {
+        entity_id: eid,
+        value: spec.defaults[idx]
+      });
+    });
+    (spec.auto || []).forEach(a => {
+      this.hass.callService("input_number", "set_value", {
+        entity_id: a.entity,
+        value: a.default
+      });
+    });
+  }
+
+  _renderClimateLimitsBody(zoneKey) {
+    const zk = this._resolveClimateZoneKey(zoneKey);
+    const zone = CLIMATE_ZONE_LIMITS[zk] || CLIMATE_ZONE_LIMITS.eg;
+    const states = this.hass?.states || {};
+    const focus = this._climateFocus === "hum" ? "hum" : "temp";
+
+    const tVal = parseFloat(states[zone.tempEntity]?.state);
+    const hVal = parseFloat(states[zone.humEntity]?.state);
+    const tLim = this._readZoneThresholds(zk, "temp");
+    const hLim = this._readZoneThresholds(zk, "hum");
+    const tCls = this._evalSingleClimateMetric(tVal, tLim);
+    const hCls = this._evalSingleClimateMetric(hVal, hLim);
+
+    const activeSpec = zone[focus];
+    const activeEntity = focus === "hum" ? zone.humEntity : zone.tempEntity;
+    const activeVal = focus === "hum" ? hVal : tVal;
+    const activeLim = focus === "hum" ? hLim : tLim;
+    const activeCls = focus === "hum" ? hCls : tCls;
+    const fmt = (n, dec = activeSpec.decimals) => Number.isFinite(n) ? `${n.toFixed(dec)}${activeSpec.unit}` : "—";
+
+    const [sMin, sMax] = activeSpec.scale;
+    const pctPos = (v) => Math.max(0, Math.min(100, ((v - sMin) / Math.max(1, sMax - sMin)) * 100));
+    const p0 = pctPos(activeLim[0]);
+    const p1 = pctPos(activeLim[1]);
+    const p2 = pctPos(activeLim[2]);
+    const p3 = pctPos(activeLim[3]);
+    const livePct = Number.isFinite(activeVal) ? Math.max(3, Math.min(97, pctPos(activeVal))) : null;
+
+    const statusText = (cls) => cls === "danger" ? "Alert" : cls === "amber" ? "Warning" : "Comfort";
+    const pillTone = (cls) => cls === "danger" ? "pill-danger" : cls === "amber" ? "pill-amber" : "pill-ok";
+
+    const steppers = [
+      { idx: 0, title: "Alert Low", rule: `Red below ${fmt(activeLim[0])}`, tone: "danger", icon: "mdi:arrow-collapse-down" },
+      { idx: 1, title: "Comfort Min", rule: `Green from ${fmt(activeLim[1])}`, tone: "ok", icon: "mdi:check-circle-outline" },
+      { idx: 2, title: "Comfort Max", rule: `Green up to ${fmt(activeLim[2])}`, tone: "ok", icon: "mdi:check-circle-outline" },
+      { idx: 3, title: "Alert High", rule: `Red above ${fmt(activeLim[3])}`, tone: "danger", icon: "mdi:arrow-collapse-up" }
+    ];
+
+    return html`
+      <div class="cl-popup">
+        <!-- 1. Clickable Temperature & Humidity Sensor Selector Cards -->
+        <div class="cl-sensor-grid">
+          <button type="button"
+                  class="cl-sensor-card ${focus === 'temp' ? 'selected' : ''} ${tCls}"
+                  @click="${() => { this._climateFocus = 'temp'; }}">
+            <div class="sh-row-between">
+              <span class="sh-row" style="gap: 6px;">
+                <ha-icon icon="mdi:thermometer" style="--mdc-icon-size: 18px; color: ${tCls === 'danger' ? '#f87171' : tCls === 'amber' ? '#fbbf24' : '#34d399'};"></ha-icon>
+                <span class="sh-bold sh-bright sh-sm">Temperature</span>
+              </span>
+              <span class="sh-pill ${pillTone(tCls)}">${statusText(tCls)}</span>
+            </div>
+            <div class="sh-row-between" style="align-items: baseline; margin-top: 2px;">
+              <span class="cl-reading">${Number.isFinite(tVal) ? `${tVal.toFixed(1)}°C` : "—"}</span>
+              <span class="sh-xs sh-mono sh-muted">${tLim[1].toFixed(1)}° – ${tLim[2].toFixed(1)}°</span>
+            </div>
+            <span class="cl-select-hint">${focus === "temp" ? "● Editing Temperature Limits" : "Tap sensor to set limits"}</span>
+          </button>
+
+          <button type="button"
+                  class="cl-sensor-card ${focus === 'hum' ? 'selected' : ''} ${hCls}"
+                  @click="${() => { this._climateFocus = 'hum'; }}">
+            <div class="sh-row-between">
+              <span class="sh-row" style="gap: 6px;">
+                <ha-icon icon="mdi:water-percent" style="--mdc-icon-size: 18px; color: ${hCls === 'danger' ? '#f87171' : hCls === 'amber' ? '#fbbf24' : '#38bdf8'};"></ha-icon>
+                <span class="sh-bold sh-bright sh-sm">Humidity</span>
+              </span>
+              <span class="sh-pill ${pillTone(hCls)}">${statusText(hCls)}</span>
+            </div>
+            <div class="sh-row-between" style="align-items: baseline; margin-top: 2px;">
+              <span class="cl-reading">${Number.isFinite(hVal) ? `${Math.round(hVal)}%` : "—"}</span>
+              <span class="sh-xs sh-mono sh-muted">${Math.round(hLim[1])}% – ${Math.round(hLim[2])}%</span>
+            </div>
+            <span class="cl-select-hint">${focus === "hum" ? "● Editing Humidity Limits" : "Tap sensor to set limits"}</span>
+          </button>
+        </div>
+
+        <!-- 2. Visual 5-Band Threshold Spectrum + Live Reading Pin -->
+        <div class="cl-spectrum-box">
+          <div class="sh-row-between">
+            <span class="sh-xs sh-bold sh-bright">
+              ${zone.label} · ${focus === "hum" ? "Humidity" : "Temperature"} Threshold Spectrum
+            </span>
+            <div class="sh-row" style="gap: 6px;">
+              <button type="button"
+                      class="sh-btn"
+                      style="padding: 3px 8px; font-size: 10.5px;"
+                      title="Restore default limits for this sensor"
+                      @click="${() => this._resetClimateDefaults(zk, focus)}">
+                <ha-icon icon="mdi:restore"></ha-icon>
+                <span>Defaults</span>
+              </button>
+              <button type="button"
+                      class="sh-btn"
+                      style="padding: 3px 8px; font-size: 10.5px;"
+                      title="Open Home Assistant sensor history graph"
+                      @click="${() => {
+                        this._climateModalZone = "";
+                        this.dispatchEvent(new CustomEvent("close-grid-popup", { bubbles: true, composed: true }));
+                        this._openMoreInfo(activeEntity);
+                      }}">
+                <ha-icon icon="mdi:chart-bell-curve-cumulative"></ha-icon>
+                <span>Sensor Info</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cl-bar-track">
+            <div class="cl-band danger" style="left: 0%; width: ${p0}%;"></div>
+            <div class="cl-band amber" style="left: ${p0}%; width: ${Math.max(0, p1 - p0)}%;"></div>
+            <div class="cl-band ok" style="left: ${p1}%; width: ${Math.max(0, p2 - p1)}%;"></div>
+            <div class="cl-band amber" style="left: ${p2}%; width: ${Math.max(0, p3 - p2)}%;"></div>
+            <div class="cl-band danger" style="left: ${p3}%; width: ${Math.max(0, 100 - p3)}%;"></div>
+            ${livePct !== null ? html`
+              <div class="cl-live-pin ${activeCls}" style="left: ${livePct}%;" title="Current reading: ${fmt(activeVal)}">
+                <span>${fmt(activeVal)}</span>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="cl-bar-legend">
+            <span><i class="cl-dot danger"></i>&lt; ${fmt(activeLim[0])} Alert</span>
+            <span><i class="cl-dot amber"></i>Warn</span>
+            <span><i class="cl-dot ok"></i>${fmt(activeLim[1])} – ${fmt(activeLim[2])} Comfort</span>
+            <span><i class="cl-dot amber"></i>Warn</span>
+            <span><i class="cl-dot danger"></i>&gt; ${fmt(activeLim[3])} Alert</span>
+          </div>
+        </div>
+
+        <!-- 3. 2x2 Interactive Limit Steppers -->
+        <div class="cl-stepper-grid">
+          ${steppers.map(s => html`
+            <div class="cl-stepper-card ${s.tone}">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="${s.icon}" style="--mdc-icon-size: 14px;"></ha-icon>
+                  <span>${s.title}</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">${s.rule}</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button"
+                        class="cl-step-btn"
+                        aria-label="Decrease ${s.title}"
+                        @click="${() => this._adjustClimateThreshold(zk, focus, s.idx, -1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${fmt(activeLim[s.idx])}</span>
+                <button type="button"
+                        class="cl-step-btn"
+                        aria-label="Increase ${s.title}"
+                        @click="${() => this._adjustClimateThreshold(zk, focus, s.idx, 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          `)}
+        </div>
+
+        <!-- 4. Washroom Automatic Heating / Dehumidifier Start & Stop Triggers -->
+        ${Array.isArray(activeSpec.auto) && activeSpec.auto.length > 0 ? html`
+          <div class="cl-auto-section">
+            <div class="sh-xs sh-bold sh-muted" style="letter-spacing: 0.04em; text-transform: uppercase;">
+              Automatic Drying Climate Triggers (${focus === "hum" ? "Dehumidifier" : "Radiator"})
+            </div>
+            <div class="cl-stepper-grid">
+              ${activeSpec.auto.map(a => {
+                const rawA = parseFloat(states[a.entity]?.state);
+                const valA = Number.isFinite(rawA) ? rawA : a.default;
+                return html`
+                  <div class="cl-stepper-card ${a.tone}">
+                    <div class="sh-row-between">
+                      <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                        <ha-icon icon="${a.icon}" style="--mdc-icon-size: 14px;"></ha-icon>
+                        <span>${a.label}</span>
+                      </span>
+                      <span class="sh-xs sh-muted">${a.sub}</span>
+                    </div>
+                    <div class="cl-stepper-row">
+                      <button type="button"
+                              class="cl-step-btn"
+                              aria-label="Decrease ${a.label}"
+                              @click="${() => this._adjustAutoThreshold(a, -1)}">
+                        <ha-icon icon="mdi:minus"></ha-icon>
+                      </button>
+                      <span class="cl-step-val">${valA.toFixed(a.decimals)}${a.unit}</span>
+                      <button type="button"
+                              class="cl-step-btn"
+                              aria-label="Increase ${a.label}"
+                              @click="${() => this._adjustAutoThreshold(a, 1)}">
+                        <ha-icon icon="mdi:plus"></ha-icon>
+                      </button>
+                    </div>
+                  </div>
+                `;
+              })}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  _renderClimateLimitsPopup() {
+    const zk = this._resolveClimateZoneKey(this.config.climate_zone, this.config.floor);
+    return html`
+      ${this.renderStyle("floorplan-svg-card.css")}
+      ${this._renderClimateLimitsBody(zk)}
+    `;
+  }
+
+  _renderClimateModal() {
+    if (!this._climateModalZone) return html``;
+    const zk = this._resolveClimateZoneKey(this._climateModalZone, this._floor);
+    const zone = CLIMATE_ZONE_LIMITS[zk] || CLIMATE_ZONE_LIMITS.eg;
+    return html`
+      <div class="xs-modal-scrim" @click="${(e) => { if (e.target === e.currentTarget) this._climateModalZone = ''; }}">
+        <div class="xs-modal-panel" style="max-width: 620px;">
+          <div class="sh-card-head">
+            <div class="sh-card-title" style="font-size: 14px;">
+              <span class="sh-medallion m-sky">
+                <ha-icon icon="mdi:tune-variant"></ha-icon>
+              </span>
+              <span>${zone.label} · Climate Limits</span>
+            </div>
+            <button type="button" class="sh-btn" @click="${() => { this._climateModalZone = ''; }}">✕</button>
+          </div>
+          ${this._renderClimateLimitsBody(zk)}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderDoorCameraPopup() {
+    const states = this.hass?.states || {};
+    const doorId = this.config.door_entity || "sensor.main_door_combined_state";
+    const batId = this.config.door_battery_entity || "sensor.main_door_battery";
+    const camId = this.config.camera_entity || "camera.main_entrance";
+    const lockScript = this.config.lock_script || "script.door_toggle_lock";
+    const talkId = this.config.talk_entity || "";
+
+    const doorRaw = String(states[doorId]?.state || "Unavailable");
+    const doorNorm = doorRaw.toLowerCase();
+    const batNum = parseFloat(states[batId]?.state);
+    const batText = Number.isFinite(batNum) ? ` · ${Math.round(batNum)}%` : "";
+
+    const camObj = camId ? states[camId] : null;
+    const camPic = (camObj && !["unavailable", "unknown"].includes(String(camObj.state).toLowerCase()))
+      ? camObj.attributes?.entity_picture
+      : "";
+
+    const canToggleLock = doorNorm === "locked" || doorNorm === "closed";
+    const isBusy = doorNorm === "locking" || doorNorm === "unlocking" || doorNorm === "opening";
+    const isDanger = doorNorm === "open" || doorNorm === "ajar" || doorNorm === "jammed";
+
+    if (!canToggleLock && this._unlatchConfirmArmed) {
+      if (this._unlatchConfirmTimer) {
+        clearTimeout(this._unlatchConfirmTimer);
+        this._unlatchConfirmTimer = null;
+      }
+      this._unlatchConfirmArmed = false;
+    }
+
+    let lockBtnCls = "t-ok";
+    let lockIcon = "mdi:lock-open-variant-outline";
+    let lockLabel = "Unlock";
+    let lockSub = "Unbolt lock";
+    if (doorNorm === "closed") {
+      lockBtnCls = "t-sky";
+      lockIcon = "mdi:lock-outline";
+      lockLabel = "Lock";
+      lockSub = "Engage bolt";
+    } else if (isBusy) {
+      lockBtnCls = "t-amber";
+      lockIcon = "mdi:loading";
+      lockLabel = `${doorRaw}…`;
+      lockSub = "In progress";
+    } else if (isDanger) {
+      lockBtnCls = "t-danger";
+      lockIcon = doorNorm === "jammed" ? "mdi:lock-alert-outline" : "mdi:door-open";
+      lockLabel = doorNorm === "jammed" ? "Jammed" : "Door Open";
+      lockSub = doorNorm === "jammed" ? "Check bolt" : "Close door first";
+    } else if (!canToggleLock) {
+      lockBtnCls = "";
+      lockIcon = "mdi:lock-question";
+      lockLabel = doorRaw;
+      lockSub = "Offline";
+    }
+
+    let openBtnCls = "t-amber";
+    let openIcon = "mdi:door-open";
+    let openLabel = "Open Door";
+    let openSub = "Pull Nuki latch";
+    if (doorNorm === "opening") {
+      openBtnCls = "t-amber";
+      openIcon = "mdi:loading";
+      openLabel = "Opening…";
+      openSub = "Pulling latch";
+    } else if (this._unlatchConfirmArmed && canToggleLock) {
+      openBtnCls = "t-danger sh-anim-pulse";
+      openIcon = "mdi:alert-circle-outline";
+      openLabel = "Confirm Open";
+      openSub = "Tap again · 4s";
+    } else if (doorNorm === "open" || doorNorm === "ajar") {
+      openBtnCls = "";
+      openLabel = "Already Open";
+      openSub = "Door is open";
+    } else if (!canToggleLock) {
+      openBtnCls = "";
+      openSub = isBusy ? "Please wait" : "Unavailable";
+    }
+
+    const statusPillCls = isDanger ? "pill-danger" : isBusy ? "pill-amber" : doorNorm === "closed" ? "pill-sky" : doorNorm === "locked" ? "pill-ok" : "";
+    const talkReady = Boolean(talkId && states[talkId] && !["unavailable", "unknown"].includes(states[talkId].state));
+
+    const triggerLock = () => {
+      this._clearUnlatchConfirm();
+      if (!canToggleLock || !this.hass?.callService) return;
+      const [domain, srv] = lockScript.includes(".") ? lockScript.split(".", 2) : ["script", lockScript];
+      if (domain === "script") {
+        this.hass.callService("script", "turn_on", { entity_id: lockScript });
+      } else {
+        this.hass.callService(domain, srv, {});
+      }
+    };
+
+    return html`
+      ${this.renderStyle("floorplan-svg-card.css")}
+      <div style="width: min(560px, 84vw); max-width: 100%; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; color: #e2e8f0; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;">
+        <div style="position: relative; width: 100%; height: 245px; border-radius: 9px; overflow: hidden; border: 1px solid #263248; background: #070d1a;">
+          ${camPic ? html`
+            <img src="${camPic}" alt="Main Entrance Camera" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+          ` : html`
+            <svg viewBox="0 0 640 260" style="width: 100%; height: 100%; display: block; background: #070d1a;">
+              <rect x="0" y="185" width="640" height="75" fill="#0f172a"></rect>
+              <line x1="0" y1="185" x2="640" y2="185" stroke="#263248" stroke-width="2"></line>
+              <rect x="235" y="28" width="170" height="175" rx="6" fill="#111827" stroke="#263248" stroke-width="2.5"></rect>
+              <rect x="260" y="50" width="120" height="68" rx="4" fill="#172033" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"></rect>
+              <circle cx="385" cy="135" r="5" fill="#f59e0b"></circle>
+              <circle cx="28" cy="26" r="5.5" fill="#64748b"></circle>
+              <text x="42" y="30" fill="#94a3b8" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">DOORSTEP CAMERA SLOT · NOT INSTALLED YET</text>
+            </svg>
+          `}
+          <span class="sh-pill ${statusPillCls}" style="position: absolute; top: 10px; right: 10px;">
+            ${doorRaw}${batText}
+          </span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;">
+          <button type="button"
+                  class="sh-tile btn-tile ${lockBtnCls}"
+                  ?disabled="${!canToggleLock}"
+                  style="height: 58px; gap: 2px; opacity: ${canToggleLock ? '1' : '0.65'}; cursor: ${canToggleLock ? 'pointer' : 'not-allowed'};"
+                  @click="${triggerLock}">
+            <span class="sh-row" style="gap: 6px;">
+              <ha-icon icon="${lockIcon}" style="--mdc-icon-size: 20px;"></ha-icon>
+              <span class="sh-bold sh-bright" style="font-size: 12.5px;">${lockLabel}</span>
+            </span>
+            <span class="sh-xs sh-muted" style="font-size: 10px;">${lockSub}</span>
+          </button>
+
+          <button type="button"
+                  class="sh-tile btn-tile ${openBtnCls}"
+                  ?disabled="${!canToggleLock}"
+                  style="height: 58px; gap: 2px; opacity: ${canToggleLock ? '1' : '0.65'}; cursor: ${canToggleLock ? 'pointer' : 'not-allowed'};"
+                  title="2-tap safety confirm: pulls Nuki spring latch (lock.open) to physically open the front door"
+                  @click="${() => this._handleOpenDoorLatch()}">
+            <span class="sh-row" style="gap: 6px;">
+              <ha-icon icon="${openIcon}" style="--mdc-icon-size: 20px;"></ha-icon>
+              <span class="sh-bold sh-bright" style="font-size: 12.5px;">${openLabel}</span>
+            </span>
+            <span class="sh-xs ${this._unlatchConfirmArmed && canToggleLock ? 'sh-bright sh-bold' : 'sh-muted'}" style="font-size: 10px;">${openSub}</span>
+          </button>
+
+          <button type="button"
+                  class="sh-tile btn-tile t-sky"
+                  ?disabled="${!talkReady}"
+                  style="height: 58px; gap: 2px; opacity: ${talkReady ? '1' : '0.45'}; cursor: ${talkReady ? 'pointer' : 'not-allowed'};"
+                  title="${talkReady ? 'Talk to entrance' : 'Intercom audio not installed yet'}">
+            <span class="sh-row" style="gap: 6px;">
+              <ha-icon icon="mdi:microphone-outline" style="--mdc-icon-size: 20px;"></ha-icon>
+              <span class="sh-bold sh-bright" style="font-size: 12.5px;">Talk</span>
+            </span>
+            <span class="sh-xs sh-muted" style="font-size: 10px;">Intercom</span>
+          </button>
+        </div>
+      </div>
     `;
   }
 
   render() {
     if (!this.config) return html``;
     if (this.config.mode === "safety_hub") return this._renderSafetyHub();
+    if (this.config.mode === "door_camera") return this._renderDoorCameraPopup();
+    if (this.config.mode === "climate_limits") return this._renderClimateLimitsPopup();
     const fp = FLOOR_PLANS[this._floor] || FLOOR_PLANS.EG;
     const raining = this._isRaining();
     const mode = this.config.mode;
@@ -1556,6 +2607,7 @@ class FloorplanSvgCard extends HAControlBase {
         ` : ''}
       </ha-card>
       ${mode === "safety" ? this._renderXsenseModal(this._getXsenseAudit()) : ''}
+      ${mode === "safety" ? this._renderClimateModal() : ''}
     `;
   }
 }

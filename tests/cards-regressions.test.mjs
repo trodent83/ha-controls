@@ -75,6 +75,7 @@ await import("../room-status-card/room-status-card.js");
 await import("../multi-property-card/multi-property-card.js");
 await import("../feature-renderer-card/state-value-feature.js");
 await import("../tasks-hub-card/tasks-hub-card.js");
+await import("../appliance-activity-card/appliance-activity-card.js");
 
 describe("HA Controls Regression Suite", () => {
   beforeEach(() => {
@@ -1100,5 +1101,311 @@ describe("HA Controls Regression Suite", () => {
     globalThis.window.location.pathname = "/eg-dashboard/xsense";
     assert.equal(nav.shouldUpdate(new Map([["hass", nav.hass]])), true);
     assert.equal(nav._currentPath, "/eg-dashboard/xsense");
+  });
+
+  it("FloorplanSvgCard mode: 'safety_hub' plots Washer and Dryer Start (▶) and Finish (✓) pips on the 12h Activity Timeline from Recorder history and helpers", async () => {
+    const FloorplanCard = registry.get("floorplan-svg-card");
+    const fp = new FloorplanCard();
+    const nowMs = Date.now();
+    const isoAgo = (mins) => new Date(nowMs - mins * 60000).toISOString();
+
+    const mockStates = {
+      "weather.forecast_home": { state: "cloudy", attributes: {} },
+      "sensor.xsense_safety_issues": { state: "0", attributes: { severity: "ok" } },
+      "switch.wi_fi_power_strip_socket_5": { state: "on", attributes: {} },
+      "sensor.front_load_washer_current_status": { state: "power_off", last_changed: isoAgo(30), attributes: {} },
+      "sensor.dryer_current_status": { state: "running", last_changed: isoAgo(20), attributes: {} },
+      "input_text.washer_finished_time": { state: "", attributes: {} },
+      "input_text.dryer_finished_time": { state: "", attributes: {} },
+      "binary_sensor.washer_needs_unload": { state: "on", attributes: {} },
+      "binary_sensor.dryer_needs_unload": { state: "off", attributes: {} },
+      "binary_sensor.washer_damp_warning": { state: "off", attributes: {} },
+      "binary_sensor.main_door": { state: "off", last_changed: isoAgo(10), attributes: {} }
+    };
+    for (const hex of ["01","02","03","04","05","06","07","08","09","0a","0b","0c","0f","10","11","12"]) {
+      mockStates[`binary_sensor.smoke_alarm_sbs5015498072_000000${hex}_smoke_status`] = { state: "off", attributes: {} };
+      mockStates[`binary_sensor.smoke_alarm_sbs5015498072_000000${hex}_online_status`] = { state: "on", attributes: {} };
+    }
+    mockStates["binary_sensor.carbon_monoxide_alarm_sbs5015498072_0000000d_co_status"] = { state: "off", attributes: {} };
+    mockStates["binary_sensor.carbon_monoxide_alarm_sbs5015498072_0000000d_online_status"] = { state: "on", attributes: {} };
+
+    fp.hass = {
+      states: mockStates,
+      callApi: async () => [
+        // Washer cycle: initial -> detecting -> running -> spinning -> end -> power_off (must emit 1 Wash ▶ and 1 Wash ✓)
+        [
+          { entity_id: "sensor.front_load_washer_current_status", state: "initial", last_changed: isoAgo(95) },
+          { entity_id: "sensor.front_load_washer_current_status", state: "detecting", last_changed: isoAgo(94) },
+          { entity_id: "sensor.front_load_washer_current_status", state: "running", last_changed: isoAgo(92) },
+          { entity_id: "sensor.front_load_washer_current_status", state: "spinning", last_changed: isoAgo(45) },
+          { entity_id: "sensor.front_load_washer_current_status", state: "end", last_changed: isoAgo(31) },
+          { entity_id: "sensor.front_load_washer_current_status", state: "power_off", last_changed: isoAgo(30) }
+        ],
+        // Dryer cycle currently running: power_off -> initial -> running (emits active sky Dry ▶)
+        [
+          { entity_id: "sensor.dryer_current_status", state: "power_off", last_changed: isoAgo(25) },
+          { entity_id: "sensor.dryer_current_status", state: "initial", last_changed: isoAgo(21) },
+          { entity_id: "sensor.dryer_current_status", state: "running", last_changed: isoAgo(20) }
+        ],
+        // Restart noise on main_door (unavailable -> off) must be ignored!
+        [
+          { entity_id: "binary_sensor.main_door", state: "unavailable", last_changed: isoAgo(11) },
+          { entity_id: "binary_sensor.main_door", state: "off", last_changed: isoAgo(10) }
+        ]
+      ]
+    };
+    fp.setConfig({ mode: "safety_hub", floor: "EG" });
+    await fp._maybeFetchTimelineHistory();
+
+    const pips = fp._getRecentSafetyActivity(false);
+    const labels = pips.map(p => p.label);
+    assert.equal(labels.filter(l => l.includes("Wash ▶")).length, 1, `Expected 1 Wash start pip, got ${JSON.stringify(labels)}`);
+    assert.equal(labels.filter(l => l.includes("Wash ✓")).length, 1, `Expected 1 Wash finish pip, got ${JSON.stringify(labels)}`);
+    assert.equal(labels.filter(l => l.includes("Dry ▶")).length, 1, `Expected 1 Dry start pip, got ${JSON.stringify(labels)}`);
+    assert.equal(labels.filter(l => l.includes("Main")).length, 0, "Restart unavailable->off noise must not emit a Main Door pip");
+
+    const dryStart = pips.find(p => p.label.includes("Dry ▶"));
+    assert.equal(dryStart.cls, "sky");
+    assert.equal(dryStart.floor, "UG");
+    const washFinish = pips.find(p => p.label.includes("Wash ✓"));
+    assert.equal(washFinish.cls, "ok");
+  });
+
+  it("ApplianceActivityCard renders 24h schedule-style timeline with distinct colored points per state change, cycle duration bars, and restart-blip filtering", async () => {
+    const ActivityCard = registry.get("appliance-activity-card");
+    const card = new ActivityCard();
+    const nowMs = Date.now();
+    const isoAgo = (mins) => new Date(nowMs - mins * 60000).toISOString();
+    const serviceCalls = [];
+
+    card.hass = {
+      callService: (domain, service, data) => serviceCalls.push({ domain, service, data }),
+      states: {
+        "sensor.front_load_washer_current_status": { state: "power_off", last_changed: isoAgo(30), attributes: {} },
+        "sensor.eg_washmachine_power_monitor_power": { state: "0.0", attributes: {} },
+        "sensor.eg_washmachine_power_monitor_summation_delivered": { state: "11.5", attributes: {} },
+        "sensor.washer_finished_ago": { state: "13:42 · 30m ago", attributes: {} },
+        "binary_sensor.washer_needs_unload": { state: "on", attributes: {} },
+        "binary_sensor.washer_damp_warning": { state: "off", attributes: {} }
+      },
+      callApi: async () => [[
+        { entity_id: "sensor.front_load_washer_current_status", state: "power_off", last_changed: isoAgo(1440) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "initial", last_changed: isoAgo(72) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "detecting", last_changed: isoAgo(71) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "running", last_changed: isoAgo(70) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "rinsing", last_changed: isoAgo(52) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "spinning", last_changed: isoAgo(39) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "end", last_changed: isoAgo(31) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "power_off", last_changed: isoAgo(30.5) },
+        // Simulated HA restart blip while powered off -> must be collapsed!
+        { entity_id: "sensor.front_load_washer_current_status", state: "unavailable", last_changed: isoAgo(15) },
+        { entity_id: "sensor.front_load_washer_current_status", state: "power_off", last_changed: isoAgo(14) }
+      ]]
+    };
+    card.setConfig({
+      entity: "sensor.front_load_washer_current_status",
+      appliance_type: "washer",
+      hours: 24,
+      power_entity: "sensor.eg_washmachine_power_monitor_power",
+      energy_entity: "sensor.eg_washmachine_power_monitor_summation_delivered",
+      finished_ago_entity: "sensor.washer_finished_ago",
+      needs_unload_entity: "binary_sensor.washer_needs_unload",
+      damp_entity: "binary_sensor.washer_damp_warning"
+    });
+    await card._fetchHistory(false);
+
+    // 7 genuine transitions inside 24h (initial, detecting, running, rinsing, spinning, end, power_off); restart blip collapsed!
+    assert.equal(card._transitions.length, 7);
+    assert.equal(card._cycles.length, 1);
+    const colors = new Set(card._transitions.map(t => t.meta.color));
+    assert.equal(colors.size, 7, `Each of the 7 washer state types must have a distinct color, got ${JSON.stringify([...colors])}`);
+
+    const renderedJson = JSON.stringify(card.render());
+    assert.match(renderedJson, /Activity Timeline · State Transitions/);
+    assert.match(renderedJson, /11\.5 kWh/);
+    assert.match(renderedJson, /Mark Unloaded/);
+
+    card._markUnloaded();
+    assert.equal(serviceCalls.length, 1);
+    assert.equal(serviceCalls[0].data.search_term, "Unload Washer");
+
+    card._openNativeMoreInfo();
+    assert.equal(card._events.some(e => e.type === "close-grid-popup"), true);
+    assert.equal(card._events.some(e => e.type === "hass-more-info"), true);
+  });
+
+  it("MultiStateCard: 500ms pointerdown hold fires hold_action popup (e.g. Holiday -> Quiet Period Settings) and suppresses subsequent tap click", async () => {
+    const MSCard = registry.get("multi-state-card");
+    const msc = new MSCard();
+    const entConf = {
+      entity: "input_boolean.eg_holiday_marker",
+      tap_action: { action: "perform-action", perform_action: "input_boolean.toggle" },
+      hold_action: { action: "fire-dom-event", group_popup: { heading: "Quiet Period Settings", body: { type: "entities" } } }
+    };
+    msc.hass = { states: { "input_boolean.eg_holiday_marker": { state: "off", attributes: {} } } };
+    msc.setConfig({ entities: [entConf] });
+
+    msc._startHold(entConf, false);
+    await new Promise(r => setTimeout(r, 540));
+
+    assert.equal(msc._events.length, 1);
+    assert.equal(msc._events[0].type, "ll-custom");
+    assert.equal(msc._events[0].detail.group_popup.heading, "Quiet Period Settings");
+
+    // Subsequent click on pointer release must be suppressed so Holiday does not toggle!
+    msc._handleTileClick(entConf, false);
+    assert.equal(msc._events.length, 1);
+
+    // Normal short click after hold completes fires tap_action normally
+    msc._handleTileClick(entConf, false);
+    assert.equal(msc._events.length, 2);
+    assert.equal(msc._events[1].type, "hass-action");
+    assert.equal(msc._events[1].detail.action, "tap");
+  });
+
+  it("FloorplanSvgCard mode: 'door_camera' renders empty doorstep camera slot, controls script.door_toggle_lock, and enforces 2-tap confirm on Open Door (script.door_open_latch)", () => {
+    const FloorplanCard = registry.get("floorplan-svg-card");
+    const fp = new FloorplanCard();
+    const calls = [];
+    fp.hass = {
+      callService: (domain, srv, data) => calls.push({ domain, srv, data }),
+      states: {
+        "sensor.main_door_combined_state": { state: "Locked", attributes: {} },
+        "sensor.main_door_battery": { state: "80", attributes: {} }
+      }
+    };
+    fp.setConfig({
+      mode: "door_camera",
+      door_entity: "sensor.main_door_combined_state",
+      door_battery_entity: "sensor.main_door_battery",
+      camera_entity: "camera.main_entrance",
+      lock_script: "script.door_toggle_lock",
+      open_script: "script.door_open_latch"
+    });
+
+    const lockedJson = JSON.stringify(fp.render());
+    assert.match(lockedJson, /DOORSTEP CAMERA SLOT/);
+    assert.match(lockedJson, /Unlock/);
+    assert.match(lockedJson, /Open Door/);
+    assert.match(lockedJson, /Talk/);
+
+    // Tap 1 on Open Door arms 2-tap safety confirmation without calling script.door_open_latch yet
+    fp._handleOpenDoorLatch();
+    assert.equal(fp._unlatchConfirmArmed, true);
+    assert.equal(calls.length, 0);
+    assert.match(JSON.stringify(fp.render()), /Confirm Open/);
+
+    // Tap 2 within 4s executes script.door_open_latch and disarms confirmation
+    fp._handleOpenDoorLatch();
+    assert.equal(fp._unlatchConfirmArmed, false);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], { domain: "script", srv: "turn_on", data: { entity_id: "script.door_open_latch" } });
+
+    // When door is Closed, primary button label switches to Lock
+    fp.hass.states["sensor.main_door_combined_state"].state = "Closed";
+    const closedJson = JSON.stringify(fp.render());
+    assert.match(closedJson, /"Lock"/);
+    fp.disconnectedCallback();
+  });
+
+  it("RoomStatusCard v1.0.58: supports badge color_expression and tap_action fire-dom-event popup with fallback to hass-more-info", () => {
+    const RSCard = registry.get("room-status-card");
+    const card = new RSCard();
+    card.hass = {
+      language: "en",
+      states: {
+        "sensor.eg_temparature_sensor_temperature": { state: "24.6", attributes: {} },
+        "input_number.eg_temp_alert_high": { state: "24.0", attributes: {} },
+        "sensor.plain": { state: "21.0", attributes: {} }
+      }
+    };
+    const popupBadge = {
+      entity: "sensor.eg_temparature_sensor_temperature",
+      color: "#10b981",
+      color_expression: "parseFloat(state) > (parseFloat(hass.states['input_number.eg_temp_alert_high']?.state) || 24) ? '#ef4444' : '#10b981'",
+      tap_action: {
+        action: "fire-dom-event",
+        group_popup: {
+          heading: "EG Living · Climate Limits",
+          body: { type: "custom:floorplan-svg-card", mode: "climate_limits", climate_zone: "eg", climate_focus: "temp" }
+        }
+      },
+      features: []
+    };
+    const plainBadge = { entity: "sensor.plain", color: "#10b981", features: [] };
+    card.setConfig({ name: "EG", badges: [popupBadge, plainBadge] });
+
+    const renderedJson = JSON.stringify(card.render());
+    assert.match(renderedJson, /#ef4444/);
+
+    // Raising alert_high above 24.6 updates badge color to #10b981
+    card.hass.states["input_number.eg_temp_alert_high"].state = "25.5";
+    assert.match(JSON.stringify(card.render()), /#10b981/);
+
+    // Tapping popupBadge fires ll-custom (not hass-more-info)
+    card._handleBadgeTap({ stopPropagation() {} }, popupBadge, popupBadge.entity);
+    assert.equal(card._events.length, 1);
+    assert.equal(card._events[0].type, "ll-custom");
+    assert.equal(card._events[0].detail.group_popup.heading, "EG Living · Climate Limits");
+
+    // Tapping plainBadge without tap_action falls back to hass-more-info
+    card._handleBadgeTap({ stopPropagation() {} }, plainBadge, plainBadge.entity);
+    assert.equal(card._events.length, 2);
+    assert.equal(card._events[1].type, "hass-more-info");
+    assert.equal(card._events[1].detail.entityId, "sensor.plain");
+  });
+
+  it("FloorplanSvgCard v1.1.3 mode: 'climate_limits' switches between Temperature and Humidity sensors, clamps input_number steppers, and drives _evalFloorClimate live", () => {
+    const FloorplanCard = registry.get("floorplan-svg-card");
+    const fp = new FloorplanCard();
+    const calls = [];
+    const mockStates = {
+      "sensor.sonoff_snzb_02d_temperature": { state: "14.2", attributes: {} },
+      "sensor.sonoff_snzb_02d_humidity": { state: "61", attributes: {} },
+      "input_number.washroom_temp_alert_low": { state: "10.0", attributes: { min: 2, max: 28 } },
+      "input_number.washroom_temp_warn_low": { state: "15.0", attributes: { min: 4, max: 30 } },
+      "input_number.washroom_temp_warn_high": { state: "22.5", attributes: { min: 10, max: 35 } },
+      "input_number.washroom_temp_alert_high": { state: "25.0", attributes: { min: 12, max: 38 } },
+      "input_number.washroom_hum_alert_low": { state: "30", attributes: { min: 10, max: 80 } },
+      "input_number.washroom_hum_warn_low": { state: "35", attributes: { min: 15, max: 80 } },
+      "input_number.washroom_hum_warn_high": { state: "58", attributes: { min: 25, max: 88 } },
+      "input_number.washroom_hum_alert_high": { state: "65", attributes: { min: 30, max: 95 } },
+      "input_number.washroom_auto_heat_on_temp": { state: "10.0", attributes: { min: 4, max: 22 } },
+      "input_number.washroom_auto_heat_off_temp": { state: "18.0", attributes: { min: 10, max: 26 } },
+      "input_number.washroom_auto_dehum_on_hum": { state: "60", attributes: { min: 40, max: 85 } },
+      "input_number.washroom_auto_dehum_off_hum": { state: "45", attributes: { min: 30, max: 75 } }
+    };
+    fp.hass = {
+      callService: (domain, service, data) => {
+        calls.push({ domain, service, data });
+        if (domain === "input_number" && service === "set_value" && mockStates[data.entity_id]) {
+          mockStates[data.entity_id].state = String(data.value);
+        }
+      },
+      states: mockStates
+    };
+    fp.setConfig({ mode: "climate_limits", climate_zone: "washroom", climate_focus: "temp" });
+
+    // Initial render focuses Temperature (14.2°C < 15.0°C warn_low -> amber) and shows Radiator auto triggers
+    const tempJson = JSON.stringify(fp.render());
+    assert.match(tempJson, /Editing Temperature Limits/);
+    assert.match(tempJson, /Auto-Heat Start/);
+    assert.equal(fp._evalFloorClimate("washroom", 14.2, 50).tCls, "amber");
+
+    // Lowering Comfort Min twice (15.0 -> 14.5 -> 14.0) turns 14.2°C into Comfort ('ok')!
+    fp._adjustClimateThreshold("washroom", "temp", 1, -1);
+    fp._adjustClimateThreshold("washroom", "temp", 1, -1);
+    assert.equal(mockStates["input_number.washroom_temp_warn_low"].state, "14");
+    assert.equal(fp._evalFloorClimate("washroom", 14.2, 50).tCls, "ok");
+
+    // Clamping check: Alert Low (10.0) cannot exceed Comfort Min - 0.5 (13.5)
+    for (let i = 0; i < 20; i++) fp._adjustClimateThreshold("washroom", "temp", 0, 1);
+    assert.equal(mockStates["input_number.washroom_temp_alert_low"].state, "13.5");
+
+    // Switching sensor focus in popup to Humidity exposes Humidity limits & Auto-Dehum triggers
+    fp._climateFocus = "hum";
+    const humJson = JSON.stringify(fp.render());
+    assert.match(humJson, /Editing Humidity Limits/);
+    assert.match(humJson, /Auto-Dehum Start/);
   });
 });

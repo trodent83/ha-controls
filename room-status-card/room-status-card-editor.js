@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.57';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.58';
 
 /**
  * RoomStatusCardEditor
@@ -63,12 +63,16 @@ class RoomStatusCardEditor extends HAControlBase {
     const knownKeys = [
       "name",
       "icon",
+      "icon_color",
+      "divider",
+      "entity",
       "header_settings",
       "show_header",
       "show_icon",
       "show_background",
       "has_background",
-      "badges"
+      "badges",
+      "actions"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -321,10 +325,16 @@ class RoomStatusCardEditor extends HAControlBase {
         const b = {};
         if (badge.entity !== undefined) b.entity = badge.entity;
         if (badge.color !== undefined) b.color = badge.color;
+        if (badge.color_expression !== undefined) b.color_expression = badge.color_expression;
+        if (badge.tap_action !== undefined) b.tap_action = badge.tap_action;
+        if (badge.popup !== undefined) b.popup = badge.popup;
         if (badge.features !== undefined) b.features = badge.features;
         return b;
       });
     }
+    if (this._config.actions !== undefined) cleaned.actions = this._config.actions;
+    if (this._config.divider !== undefined) cleaned.divider = this._config.divider;
+    if (this._config.icon_color !== undefined) cleaned.icon_color = this._config.icon_color;
 
     this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;

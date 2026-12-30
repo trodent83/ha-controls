@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.3';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
 
 /**
  * RadiatorControlCardEditor
@@ -58,6 +58,7 @@ class RadiatorControlCardEditor extends HAControlBase {
       "name",
       "climate_entity",
       "sensor_entity",
+      "sensor_tap_action",
       "select_entity",
       "timer_entity",
       "dehumidifier_entity",
