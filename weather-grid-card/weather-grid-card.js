@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.5';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.6';
 
 const RAIN_CONDITIONS = new Set(["rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"]);
 

@@ -1,11 +1,11 @@
-import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.0";
-import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1";
+import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=0.8.1";
+import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.2";
 
 /**
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.46';
 
 /**
  * StateValueFeature

@@ -1,14 +1,14 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.46';
 
 import { Task } from "../utilities/task/task-dto-task.js?v=1.0.22";
 import { Day } from "../utilities/task/task-dto-day.js?v=1.0.22";
-import { TaskDataManager } from "../utilities/task/task-data-manager.js?v=1.0.22";
+import { TaskDataManager } from "../utilities/task/task-data-manager.js?v=1.0.23";
 
 /**
  * TaskListCard

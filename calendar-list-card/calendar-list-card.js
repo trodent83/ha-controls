@@ -1,12 +1,12 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 import { parseHtml } from "../utilities/html-parser.js?v=1.0.0";
-import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
+import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.37";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.36';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.37';
 
 /**
  * CalendarListCard

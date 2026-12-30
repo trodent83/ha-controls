@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get("v") || "1.0.1";
+const VERSION = new URL(import.meta.url).searchParams.get("v") || "1.0.2";
 
 const SHORT_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHORT_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

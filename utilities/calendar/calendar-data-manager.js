@@ -1,4 +1,4 @@
-import { CalendarEventModel } from "./calendar-event-model.js?v=0.4.36";
+import { CalendarEventModel } from "./calendar-event-model.js?v=0.4.37";
 
 const CALENDAR_CACHE_TTL_MS = 15000;
 export const CALENDAR_DATA_CACHE = new Map();

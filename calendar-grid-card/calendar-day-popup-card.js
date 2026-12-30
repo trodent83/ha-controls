@@ -1,11 +1,11 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
-import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
+import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.37";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.66';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.67';
 
 /**
  * CalendarDayPopupCard
@@ -68,7 +68,7 @@ class CalendarDayPopupCard extends HAControlBase {
     super.connectedCallback();
     this._hasConnected = true;
     if (!customElements.get("feature-renderer-card")) {
-      import("../feature-renderer-card/feature-renderer-card.js").catch(() => {});
+      import("../feature-renderer-card/feature-renderer-card.js?v=0.1.46").catch(() => {});
     }
   }
 

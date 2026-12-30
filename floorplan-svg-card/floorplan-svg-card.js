@@ -1,6 +1,6 @@
-import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
+import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.7';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.8';
 
 const TIMELINE_HISTORY_CACHE = new WeakMap();
 const TIMELINE_CACHE_TTL_MS = 45000;

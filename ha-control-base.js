@@ -2,7 +2,7 @@ const LitElement = window.LitElement || Object.getPrototypeOf(customElements.get
 export const html = LitElement.prototype.html;
 export const css = LitElement.prototype.css;
 
-// Internal module version: 0.8.1 (import query ?v=0.8.0 preserved for subclass compatibility)
+// Module version: 0.8.1
 const HA_ENTITY_DOMAINS = new Set([
   "alarm_control_panel",
   "assist_satellite",
