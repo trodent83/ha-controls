@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get("v") || "1.0.0";
+const VERSION = new URL(import.meta.url).searchParams.get("v") || "1.0.1";
 
 const SHORT_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHORT_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -134,18 +134,53 @@ class TasksHubCard extends HAControlBase {
     this._clockTimer = null;
     this._debounceTimer = null;
     this._lastStamps = {};
+    this._hasConnected = false;
+    this._visListenerAttached = false;
+    this._fetchedStartOffset = null;
+    this._fetchedEndOffset = null;
+    this._onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        this._clearClockTimer();
+      } else {
+        this._nowTick = Date.now();
+        this._syncClockTimer();
+      }
+    };
+  }
+
+  _clearClockTimer() {
+    if (this._clockTimer) {
+      clearTimeout(this._clockTimer);
+      this._clockTimer = null;
+    }
+  }
+
+  _syncClockTimer() {
+    this._clearClockTimer();
+    if (!this.isConnected || (typeof document !== "undefined" && document.hidden)) return;
+    const scheduleNext = () => {
+      const delay = 60000 - (Date.now() % 60000) + 50;
+      this._clockTimer = setTimeout(() => {
+        this._clockTimer = null;
+        if (!this.isConnected || (typeof document !== "undefined" && document.hidden)) return;
+        this._nowTick = Date.now();
+        scheduleNext();
+      }, delay);
+      if (typeof this._clockTimer?.unref === "function") {
+        this._clockTimer.unref();
+      }
+    };
+    scheduleNext();
   }
 
   connectedCallback() {
     super.connectedCallback();
-    if (!this._clockTimer) {
-      this._clockTimer = setInterval(() => {
-        this._nowTick = Date.now();
-      }, 30000);
-      if (typeof this._clockTimer?.unref === "function") {
-        this._clockTimer.unref();
-      }
+    this._hasConnected = true;
+    if (!this._visListenerAttached && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this._onVisibilityChange);
+      this._visListenerAttached = true;
     }
+    this._syncClockTimer();
     if (this.hass && this.config) {
       this._fetchAll();
     }
@@ -153,9 +188,10 @@ class TasksHubCard extends HAControlBase {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    if (this._clockTimer) {
-      clearInterval(this._clockTimer);
-      this._clockTimer = null;
+    this._clearClockTimer();
+    if (this._visListenerAttached && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._onVisibilityChange);
+      this._visListenerAttached = false;
     }
     if (this._debounceTimer) {
       clearTimeout(this._debounceTimer);
@@ -164,18 +200,20 @@ class TasksHubCard extends HAControlBase {
   }
 
   _getWatchedEntities(config) {
-    const ents = new Set(super._getWatchedEntities(config) || []);
-    const cfg = config || this.config || {};
-    if (cfg.view_entity) ents.add(cfg.view_entity);
-    for (const t of (cfg.todo_entities || [])) {
+    const cfg = config !== undefined ? config : this.config;
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
+    const ents = new Set(super._getWatchedEntities(cfg) || []);
+    const cObj = cfg || {};
+    if (cObj.view_entity) ents.add(cObj.view_entity);
+    for (const t of (cObj.todo_entities || [])) {
       const id = typeof t === "string" ? t : t?.entity;
       if (id) ents.add(id);
     }
-    for (const c of (cfg.calendar_entities || [])) {
+    for (const c of (cObj.calendar_entities || [])) {
       const id = typeof c === "string" ? c : c?.entity;
       if (id) ents.add(id);
     }
-    return Array.from(ents);
+    return this._cacheWatchedEntities(cfg, Array.from(ents));
   }
 
   setConfig(config) {
@@ -204,6 +242,8 @@ class TasksHubCard extends HAControlBase {
       return { ...obj, role, name, regexes: compileFilters(obj) };
     });
     this._lastStamps = {};
+    this._fetchedStartOffset = null;
+    this._fetchedEndOffset = null;
     if (this.hass) {
       this._syncViewFromEntity();
       this._fetchAll();
@@ -244,6 +284,7 @@ class TasksHubCard extends HAControlBase {
 
   async _fetchAll() {
     if (!this.hass || !this.config) return;
+    if (this._hasConnected && !this.isConnected) return;
     this._loading = true;
     try {
       await Promise.all([this._fetchTodos(), this._fetchCalendars()]);
@@ -253,6 +294,7 @@ class TasksHubCard extends HAControlBase {
   }
 
   async _fetchTodos() {
+    if (this._hasConnected && !this.isConnected) return;
     const baseToday = todayMidnight();
     const results = await Promise.all((this._compiledTodo || []).map(async (entry) => {
       if (!this.hass.states?.[entry.entity]) return [];
@@ -323,17 +365,23 @@ class TasksHubCard extends HAControlBase {
   }
 
   async _fetchCalendars() {
+    if (this._hasConnected && !this.isConnected) return;
     if (typeof this.hass.callApi !== "function") {
       this._events = [];
       return;
     }
     const baseToday = todayMidnight();
-    const startDt = addDays(baseToday, -7);
-    const endDt = addDays(baseToday, Number(this.config.calendar_days) || 42);
+    const todayDowMon0 = (baseToday.getDay() + 6) % 7;
+    const viewedStart = -todayDowMon0 + (this._calOffsetWeeks || 0) * 7;
+    const viewedEnd = viewedStart + 35;
+    const startOff = Math.min(-7, viewedStart - 7);
+    const endOff = Math.max(Number(this.config.calendar_days) || 42, viewedEnd + 7);
+    const startDt = addDays(baseToday, startOff);
+    const endDt = addDays(baseToday, endOff);
     endDt.setHours(23, 59, 59, 999);
     const startIso = startDt.toISOString();
     const endIso = endDt.toISOString();
-    const nowMs = Date.now();
+    const nowMs = this._nowTick || Date.now();
 
     const lists = await Promise.all((this._compiledCal || []).map(async (entry) => {
       if (!this.hass.states?.[entry.entity]) return [];
@@ -351,6 +399,7 @@ class TasksHubCard extends HAControlBase {
             if (sOff === null) continue;
             const lastOff = eOffRaw !== null ? Math.max(sOff, eOffRaw - 1) : sOff;
             for (let off = sOff; off <= lastOff; off++) {
+              const dayEndMs = addDays(baseToday, off + 1).getTime();
               expanded.push({
                 id: `${entry.entity}:${title}:${ev.start.date}:${off}`,
                 entity_id: entry.entity,
@@ -360,9 +409,10 @@ class TasksHubCard extends HAControlBase {
                 desc,
                 dayOffset: off,
                 sortMs: addDays(baseToday, off).getTime(),
+                endMs: dayEndMs,
                 time: "All day",
                 isAllDay: true,
-                finished: off < 0
+                finished: dayEndMs <= nowMs
               });
             }
           } else if (ev.start?.dateTime) {
@@ -371,6 +421,7 @@ class TasksHubCard extends HAControlBase {
             if (isNaN(sdt.getTime())) continue;
             const sMid = new Date(sdt.getFullYear(), sdt.getMonth(), sdt.getDate());
             const off = Math.round((sMid.getTime() - baseToday.getTime()) / 86400000);
+            const endTimeMs = edt.getTime();
             expanded.push({
               id: `${entry.entity}:${title}:${ev.start.dateTime}`,
               entity_id: entry.entity,
@@ -380,9 +431,10 @@ class TasksHubCard extends HAControlBase {
               desc,
               dayOffset: off,
               sortMs: sdt.getTime(),
+              endMs: endTimeMs,
               time: formatHHMM(sdt),
               isAllDay: false,
-              finished: edt.getTime() < nowMs
+              finished: endTimeMs < nowMs
             });
           }
         }
@@ -393,9 +445,36 @@ class TasksHubCard extends HAControlBase {
       }
     }));
 
+    this._fetchedStartOffset = startOff;
+    this._fetchedEndOffset = endOff;
     const allEvents = lists.flat();
     allEvents.sort((a, b) => a.sortMs - b.sortMs);
     this._events = allEvents;
+  }
+
+  _isEventFinished(ev, nowMs) {
+    if (!ev) return false;
+    if (Number.isFinite(ev.endMs)) {
+      return ev.isAllDay ? ev.endMs <= nowMs : ev.endMs < nowMs;
+    }
+    return Boolean(ev.finished);
+  }
+
+  _setCalOffsetWeeks(nextOffsetWeeks) {
+    this._calOffsetWeeks = nextOffsetWeeks;
+    if (!this.hass || !this.config) return;
+    const baseToday = todayMidnight();
+    const todayDowMon0 = (baseToday.getDay() + 6) % 7;
+    const viewStart = -todayDowMon0 + nextOffsetWeeks * 7;
+    const viewEnd = viewStart + (this._viewMode === "week" ? 6 : 34);
+    if (
+      this._fetchedStartOffset === null ||
+      this._fetchedEndOffset === null ||
+      viewStart < this._fetchedStartOffset ||
+      viewEnd > this._fetchedEndOffset
+    ) {
+      this._fetchCalendars();
+    }
   }
 
   _setViewMode(mode) {
@@ -716,11 +795,11 @@ class TasksHubCard extends HAControlBase {
     if (!this.hass || !this.config) return html``;
 
     const baseToday = todayMidnight();
-    const nowDate = new Date(this._nowTick);
+    const nowMs = this._nowTick || Date.now();
+    const nowDate = new Date(nowMs);
     const nowHHMM = formatHHMM(nowDate);
-    const maxDays = this.config.max_days !== undefined && this.config.max_days !== null && this.config.max_days !== ""
-      ? parseInt(this.config.max_days, 10)
-      : 3;
+    const parsedMaxDays = parseInt(this.config.max_days, 10);
+    const maxDays = Number.isFinite(parsedMaxDays) ? parsedMaxDays : 3;
     const blockFuture = this.config.block_future_toggles !== false;
 
     const tasks = this._tasks || [];
@@ -744,8 +823,8 @@ class TasksHubCard extends HAControlBase {
 
     // Agenda Calendar Splits (0..7 days)
     const windowEvents = filtEvents.filter(e => e.dayOffset >= 0 && e.dayOffset <= 7);
-    const finishedToday = windowEvents.filter(e => e.dayOffset === 0 && e.finished);
-    const upcomingEvents = windowEvents.filter(e => !e.finished);
+    const finishedToday = windowEvents.filter(e => e.dayOffset === 0 && this._isEventFinished(e, nowMs));
+    const upcomingEvents = windowEvents.filter(e => !this._isEventFinished(e, nowMs));
     const nextEvent = upcomingEvents[0] || null;
     const laterEvents = upcomingEvents.slice(1);
 
@@ -820,9 +899,9 @@ class TasksHubCard extends HAControlBase {
 
             ${this._viewMode !== "agenda" ? html`
               <div class="segmented">
-                <button type="button" @click="${() => { this._calOffsetWeeks -= navStep; }}">‹ Prev</button>
-                <button type="button" @click="${() => { this._calOffsetWeeks = 0; }}">Today</button>
-                <button type="button" @click="${() => { this._calOffsetWeeks += navStep; }}">Next ›</button>
+                <button type="button" @click="${() => this._setCalOffsetWeeks(this._calOffsetWeeks - navStep)}">‹ Prev</button>
+                <button type="button" @click="${() => this._setCalOffsetWeeks(0)}">Today</button>
+                <button type="button" @click="${() => this._setCalOffsetWeeks(this._calOffsetWeeks + navStep)}">Next ›</button>
               </div>
               <span class="xs mono muted">${rangeLabel}</span>
             ` : ''}
@@ -948,7 +1027,7 @@ class TasksHubCard extends HAControlBase {
               <div class="live-divider">
                 <span class="live-divider-line"></span>
                 <span class="live-divider-pill">
-                  <span class="status-dot teal anim-pulse"></span>
+                  <span class="status-dot teal"></span>
                   <span>NOW · ${nowHHMM}</span>
                 </span>
                 <span class="live-divider-line"></span>
@@ -1041,7 +1120,7 @@ class TasksHubCard extends HAControlBase {
                         <div class="xs muted bold" style="text-transform: uppercase;">${MONDAY_DOW[idx]}</div>
                         <div class="mono bold" style="font-size: 13.5px; color: ${isToday ? '#bae6fd' : '#f8fafc'};">${formatDayMonth(dt)}</div>
                       </div>
-                      ${isToday ? html`<span class="status-dot sky anim-pulse"></span>` : ''}
+                      ${isToday ? html`<span class="status-dot sky"></span>` : ''}
                     </div>
                     ${dEvents.map(e => html`
                       <div class="cal-chip wrap ${e.role === 'family' ? 'fam' : 'home'}">
@@ -1075,7 +1154,7 @@ class TasksHubCard extends HAControlBase {
                   <button type="button" class="cal-cell ${isToday ? 'today' : isPast ? 'past' : ''}" @click="${() => this._openDayModal(off)}">
                     <div class="row-between">
                       <span class="mono bold xs" style="color: ${isToday ? '#bae6fd' : '#f8fafc'};">${disp}</span>
-                      ${isToday ? html`<span class="status-dot sky anim-pulse"></span>` : ''}
+                      ${isToday ? html`<span class="status-dot sky"></span>` : ''}
                     </div>
                     ${dEvents.slice(0, 2).map(e => html`
                       <div class="cal-chip ${e.role === 'family' ? 'fam' : 'home'}">${e.time === 'All day' ? '' : `${e.time} `}${e.title}</div>

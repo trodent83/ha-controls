@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.58';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.59';
 
 /**
  * RoomStatusCardEditor
@@ -306,7 +306,11 @@ class RoomStatusCardEditor extends HAControlBase {
     };
     addIfDiff("name", "Room");
     addIfDiff("icon", "mdi:home");
+    if (this._config.entity !== undefined) cleaned.entity = this._config.entity;
     addIfDiff("show_background", false);
+    addIfDiff("has_background", false);
+    if (this._config.show_header !== undefined) cleaned.show_header = this._config.show_header;
+    if (this._config.show_icon !== undefined) cleaned.show_icon = this._config.show_icon;
     if (this._config.header_settings !== undefined) {
       cleaned.header_settings = {};
       if (this._config.header_settings.show_header !== undefined) {
@@ -317,6 +321,12 @@ class RoomStatusCardEditor extends HAControlBase {
       }
       if (this._config.header_settings.heading_style !== undefined && this._config.header_settings.heading_style !== 'subtitle') {
         cleaned.header_settings.heading_style = this._config.header_settings.heading_style;
+      }
+      if (this._config.header_settings.divider !== undefined) {
+        cleaned.header_settings.divider = this._config.header_settings.divider;
+      }
+      if (this._config.header_settings.icon_color !== undefined) {
+        cleaned.header_settings.icon_color = this._config.header_settings.icon_color;
       }
     }
 

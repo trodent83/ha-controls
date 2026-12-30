@@ -1,6 +1,10 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get("v") || "1.0.0";
+const VERSION = new URL(import.meta.url).searchParams.get("v") || "1.0.1";
+
+const APPLIANCE_HISTORY_TTL_MS = 60000;
+export const APPLIANCE_HISTORY_CACHE = new Map();
+const APPLIANCE_HISTORY_IN_FLIGHT = new Map();
 
 const STATE_META = {
   detecting:       { key: "detecting", label: "Detecting",      color: "#a855f7", cls: "purple", active: true },
@@ -103,6 +107,8 @@ export class ApplianceActivityCard extends HAControlBase {
     this._selectedIdx = -1;
     this._lastEntitySig = "";
     this._lastFetchAt = 0;
+    this._fetchInFlight = false;
+    this._hasConnected = false;
   }
 
   setConfig(config) {
@@ -124,22 +130,25 @@ export class ApplianceActivityCard extends HAControlBase {
   }
 
   _getWatchedEntities(config) {
-    const ents = new Set(super._getWatchedEntities(config) || []);
+    const cfg = config !== undefined ? config : this.config;
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
+    const ents = new Set(super._getWatchedEntities(cfg) || []);
     [
-      config?.entity,
-      config?.power_entity,
-      config?.energy_entity,
-      config?.eta_entity,
-      config?.finished_ago_entity,
-      config?.needs_unload_entity,
-      config?.damp_entity,
-      config?.todo_entity
+      cfg?.entity,
+      cfg?.power_entity,
+      cfg?.energy_entity,
+      cfg?.eta_entity,
+      cfg?.finished_ago_entity,
+      cfg?.needs_unload_entity,
+      cfg?.damp_entity,
+      cfg?.todo_entity
     ].forEach(e => { if (e) ents.add(e); });
-    return Array.from(ents);
+    return this._cacheWatchedEntities(cfg, Array.from(ents));
   }
 
   connectedCallback() {
     super.connectedCallback();
+    this._hasConnected = true;
     if (this.hass && this.config?.entity) {
       this._fetchHistory(false);
     }
@@ -288,8 +297,23 @@ export class ApplianceActivityCard extends HAControlBase {
     return { transitions, cycles };
   }
 
+  _applyHistorySeries(series, windowStartMs, nowMs) {
+    const { transitions, cycles } = this._processHistorySeries(series, windowStartMs, nowMs);
+    this._transitions = transitions;
+    this._cycles = cycles;
+    let bestIdx = transitions.length - 1;
+    for (let i = transitions.length - 1; i >= 0; i--) {
+      if (transitions[i].meta.finish || transitions[i].meta.active || transitions[i].meta.error) {
+        bestIdx = i;
+        break;
+      }
+    }
+    this._selectedIdx = bestIdx;
+  }
+
   async _fetchHistory(manual = false) {
-    if (!this.hass || !this.config?.entity || this._loading) return;
+    if (!this.hass || !this.config?.entity || this._fetchInFlight) return;
+    if (this._hasConnected && !this.isConnected) return;
     const st = this.hass.states?.[this.config.entity];
     this._lastEntitySig = `${this.config.entity}:${st?.state ?? ""}:${st?.last_changed ?? ""}`;
     this._lastFetchAt = Date.now();
@@ -311,29 +335,47 @@ export class ApplianceActivityCard extends HAControlBase {
       return;
     }
 
+    const cacheKey = `${this.config.entity}|${st?.last_changed || ""}`;
+    const cacheable = Boolean(st?.last_changed);
+    if (manual) {
+      APPLIANCE_HISTORY_CACHE.delete(cacheKey);
+    } else if (cacheable) {
+      const cached = APPLIANCE_HISTORY_CACHE.get(cacheKey);
+      if (cached && cached.hours >= hours && (nowMs - cached.timestamp) < APPLIANCE_HISTORY_TTL_MS) {
+        this._applyHistorySeries(cached.series, windowStartMs, nowMs);
+        return;
+      }
+    }
+
+    this._fetchInFlight = true;
     if (manual) this._loading = true;
     try {
-      const startIso = new Date(windowStartMs).toISOString();
-      const resp = await this.hass.callApi(
-        "GET",
-        `history/period/${encodeURIComponent(startIso)}?filter_entity_id=${encodeURIComponent(this.config.entity)}&minimal_response&no_attributes`
-      );
-      const series = Array.isArray(resp) && Array.isArray(resp[0]) ? resp[0] : [];
-      const { transitions, cycles } = this._processHistorySeries(series, windowStartMs, nowMs);
-      this._transitions = transitions;
-      this._cycles = cycles;
-      // Default spotlight to latest Finished or active point, or latest transition
-      let bestIdx = transitions.length - 1;
-      for (let i = transitions.length - 1; i >= 0; i--) {
-        if (transitions[i].meta.finish || transitions[i].meta.active || transitions[i].meta.error) {
-          bestIdx = i;
-          break;
+      let fetchPromise = !manual && cacheable ? APPLIANCE_HISTORY_IN_FLIGHT.get(cacheKey) : null;
+      if (!fetchPromise) {
+        const startIso = new Date(windowStartMs).toISOString();
+        fetchPromise = this.hass.callApi(
+          "GET",
+          `history/period/${encodeURIComponent(startIso)}?filter_entity_id=${encodeURIComponent(this.config.entity)}&minimal_response&no_attributes`
+        ).then((resp) => {
+          const series = Array.isArray(resp) && Array.isArray(resp[0]) ? resp[0] : [];
+          if (cacheable) {
+            APPLIANCE_HISTORY_CACHE.set(cacheKey, { series, hours, timestamp: Date.now() });
+          }
+          return series;
+        }).finally(() => {
+          APPLIANCE_HISTORY_IN_FLIGHT.delete(cacheKey);
+        });
+        if (cacheable && !manual) {
+          APPLIANCE_HISTORY_IN_FLIGHT.set(cacheKey, fetchPromise);
         }
       }
-      this._selectedIdx = bestIdx;
+      const series = await fetchPromise;
+      if (this._hasConnected && !this.isConnected) return;
+      this._applyHistorySeries(series, windowStartMs, nowMs);
     } catch {
       // Keep existing rendered transitions on transient network error
     } finally {
+      this._fetchInFlight = false;
       this._loading = false;
     }
   }
@@ -408,11 +450,16 @@ export class ApplianceActivityCard extends HAControlBase {
 
     const hours = Math.max(1, Number(this.config.hours) || 24);
     const nowMs = Date.now();
+    const fmtAxisRel = (hrs) => {
+      if (hrs < 1) return `-${Math.max(1, Math.round(hrs * 60))}m`;
+      const rounded = hours < 4 ? Math.round(hrs * 10) / 10 : Math.round(hrs);
+      return `-${rounded}h`;
+    };
     const axisStops = [
-      { pct: 6,     lbl: `-${hours}h`,                 hm: fmtClockHM(nowMs - hours * 3600000) },
-      { pct: 28.25, lbl: `-${Math.round(hours * 0.75)}h`, hm: fmtClockHM(nowMs - hours * 0.75 * 3600000) },
-      { pct: 50.5,  lbl: `-${Math.round(hours * 0.5)}h`,  hm: fmtClockHM(nowMs - hours * 0.5 * 3600000) },
-      { pct: 72.75, lbl: `-${Math.round(hours * 0.25)}h`, hm: fmtClockHM(nowMs - hours * 0.25 * 3600000) }
+      { pct: 6,     lbl: fmtAxisRel(hours),        hm: fmtClockHM(nowMs - hours * 3600000) },
+      { pct: 28.25, lbl: fmtAxisRel(hours * 0.75), hm: fmtClockHM(nowMs - hours * 0.75 * 3600000) },
+      { pct: 50.5,  lbl: fmtAxisRel(hours * 0.5),  hm: fmtClockHM(nowMs - hours * 0.5 * 3600000) },
+      { pct: 72.75, lbl: fmtAxisRel(hours * 0.25), hm: fmtClockHM(nowMs - hours * 0.25 * 3600000) }
     ];
 
     const transitions = this._transitions || [];

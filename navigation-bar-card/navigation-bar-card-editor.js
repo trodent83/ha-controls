@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.6';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.7';
 
 /**
  * NavigationBarCardEditor
@@ -55,7 +55,10 @@ class NavigationBarCardEditor extends HAControlBase {
 
     const knownKeys = [
       "items",
-      "actions"
+      "actions",
+      "floor_badge",
+      "floor_links",
+      "alert_tab"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -242,10 +245,21 @@ class NavigationBarCardEditor extends HAControlBase {
       type: this._config.type
     };
 
+    if (this._config.floor_badge !== undefined) {
+      cleaned.floor_badge = this._config.floor_badge;
+    }
+    if (this._config.alert_tab !== undefined) {
+      cleaned.alert_tab = this._config.alert_tab;
+    }
+    if (this._config.floor_links && Array.isArray(this._config.floor_links)) {
+      cleaned.floor_links = this._config.floor_links.map(fl => ({ ...fl }));
+    }
+
     if (this._config.items && Array.isArray(this._config.items)) {
       cleaned.items = this._config.items.map(item => {
         const i = {};
         if (item.content !== undefined) i.content = item.content;
+        if (item.label !== undefined) i.label = item.label;
         if (item.icon !== undefined) i.icon = item.icon;
         if (item.navigation_path !== undefined) i.navigation_path = item.navigation_path;
         if (item.entity !== undefined) i.entity = item.entity;
@@ -253,6 +267,9 @@ class NavigationBarCardEditor extends HAControlBase {
         if (item.disabled !== undefined) i.disabled = item.disabled;
         if (item.popup !== undefined) i.popup = item.popup;
         if (item.tap_action !== undefined) i.tap_action = item.tap_action;
+        if (item.hold_action !== undefined) i.hold_action = item.hold_action;
+        if (item.alert_tab !== undefined) i.alert_tab = item.alert_tab;
+        if (item.counter_suffix !== undefined) i.counter_suffix = item.counter_suffix;
         if (item.show_counter !== undefined) i.show_counter = item.show_counter;
         if (item.show_zero_counter !== undefined) i.show_zero_counter = item.show_zero_counter;
         if (item.color !== undefined) i.color = item.color;

@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || "1.0.4";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
 
 /**
  * IconCardFeature

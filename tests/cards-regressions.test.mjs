@@ -1386,10 +1386,10 @@ describe("HA Controls Regression Suite", () => {
     };
     fp.setConfig({ mode: "climate_limits", climate_zone: "washroom", climate_focus: "temp" });
 
-    // Initial render focuses Temperature (14.2°C < 15.0°C warn_low -> amber) and shows Radiator auto triggers
+    // Initial render focuses Temperature (14.2°C < 15.0°C warn_low -> amber); automation triggers now live in dedicated Drying Climate popup
     const tempJson = JSON.stringify(fp.render());
     assert.match(tempJson, /Editing Temperature Limits/);
-    assert.match(tempJson, /Auto-Heat Start/);
+    assert.doesNotMatch(tempJson, /Auto-Heat Start/);
     assert.equal(fp._evalFloorClimate("washroom", 14.2, 50).tCls, "amber");
 
     // Lowering Comfort Min twice (15.0 -> 14.5 -> 14.0) turns 14.2°C into Comfort ('ok')!
@@ -1402,11 +1402,11 @@ describe("HA Controls Regression Suite", () => {
     for (let i = 0; i < 20; i++) fp._adjustClimateThreshold("washroom", "temp", 0, 1);
     assert.equal(mockStates["input_number.washroom_temp_alert_low"].state, "13.5");
 
-    // Switching sensor focus in popup to Humidity exposes Humidity limits & Auto-Dehum triggers
+    // Switching sensor focus in popup to Humidity exposes Humidity sensor color limits without duplicate Auto-Dehum triggers
     fp._climateFocus = "hum";
     const humJson = JSON.stringify(fp.render());
     assert.match(humJson, /Editing Humidity Limits/);
-    assert.match(humJson, /Auto-Dehum Start/);
+    assert.doesNotMatch(humJson, /Auto-Dehum Start/);
   });
 
   it("FloorplanSvgCard v1.1.5 mode: 'tablet_quiet' unifies floor Tablet Audio & Quiet settings with House Quiet Period in Studio Slate style (without Kiosk Display controls)", () => {
@@ -1522,5 +1522,401 @@ describe("HA Controls Regression Suite", () => {
     kc._stepHelperNumber("input_number.eg_kiosk_darkness_limit", 30, 5, 5, 150);
     assert.deepEqual(calls[0], { domain: "input_number", service: "set_value", data: { entity_id: "input_number.eg_kiosk_face_confidence", value: 52 } });
     assert.deepEqual(calls[1], { domain: "input_number", service: "set_value", data: { entity_id: "input_number.eg_kiosk_darkness_limit", value: 35 } });
+  });
+
+  it("RadiatorControlCard v1.1.5 header_tap_action opens FloorplanSvgCard v1.1.6 mode: 'drying_limits' with all 7 persistent automation limits and safety timers", () => {
+    const RadCard = registry.get("radiator-control-card");
+    const rad = new RadCard();
+    rad.hass = {
+      states: {
+        "climate.kesser_oil_radiator": { state: "off", attributes: { temperature: 23.0 } },
+        "input_select.washroom_control": { state: "None", attributes: { options: ["None", "Heating", "Dehumidify"] } },
+        "switch.dehumidifier_power_control": { state: "off", attributes: {} },
+        "input_number.dehumidifier_run_time": { state: "3.8", attributes: {} },
+        "input_number.dehumidifier_cleaning_threshold": { state: "6", attributes: {} }
+      }
+    };
+    const headerPopup = {
+      action: "fire-dom-event",
+      group_popup: {
+        heading: "Drying Climate · Automation Limits",
+        body: { type: "custom:floorplan-svg-card", mode: "drying_limits", floor: "UG" }
+      }
+    };
+    rad.setConfig({
+      compact: true,
+      name: "Drying Climate",
+      header_tap_action: headerPopup,
+      climate_entity: "climate.kesser_oil_radiator",
+      select_entity: "input_select.washroom_control"
+    });
+    const radCompactJson = JSON.stringify(rad.render());
+    assert.match(radCompactJson, /Limits/);
+
+    rad._handleHeaderTap({ stopPropagation() {} });
+    assert.equal(rad._events.length, 1);
+    assert.equal(rad._events[0].type, "ll-custom");
+    assert.equal(rad._events[0].detail.group_popup.heading, "Drying Climate · Automation Limits");
+
+    // Verify FloorplanSvgCard mode: 'drying_limits' renders and steps all 7 parameters with pair & dynamic clamping
+    const FloorplanCard = registry.get("floorplan-svg-card");
+    const dl = new FloorplanCard();
+    const calls = [];
+    const mockStates = {
+      "sensor.sonoff_snzb_02d_temperature": { state: "15.2", attributes: {} },
+      "sensor.sonoff_snzb_02d_humidity": { state: "59.5", attributes: {} },
+      "binary_sensor.washroom_side_door_sensor": { state: "off", attributes: {} },
+      "input_boolean.dehumidifier_tank_full": { state: "off", attributes: {} },
+      "input_select.washroom_control": { state: "Dehumidify", attributes: {} },
+      "timer.kesser_oil_radiator_timer": { state: "active", attributes: {} },
+      "input_boolean.washroom_auto_dehum_enabled": { state: "on", attributes: {} },
+      "input_boolean.washroom_auto_heat_enabled": { state: "on", attributes: {} },
+      "input_number.washroom_auto_dehum_on_hum": { state: "60", attributes: { min: 40, max: 85 } },
+      "input_number.washroom_auto_dehum_off_hum": { state: "45", attributes: { min: 30, max: 75 } },
+      "input_number.washroom_auto_heat_on_temp": { state: "8.0", attributes: { min: 4, max: 22 } },
+      "input_number.washroom_auto_heat_off_temp": { state: "18.0", attributes: { min: 10, max: 26 } },
+      "input_number.washroom_freeze_alert_temp": { state: "6.0", attributes: { min: 2, max: 12 } },
+      "input_number.washroom_max_run_hours": { state: "2.0", attributes: { min: 0.5, max: 8.0 } },
+      "input_number.dehumidifier_run_time": { state: "3.8", attributes: {} },
+      "input_number.dehumidifier_cleaning_threshold": { state: "6", attributes: { min: 1, max: 24 } }
+    };
+    dl.hass = {
+      callService: (domain, service, data) => {
+        calls.push({ domain, service, data });
+        if (domain === "input_number" && service === "set_value" && mockStates[data.entity_id]) {
+          mockStates[data.entity_id].state = String(data.value);
+        }
+      },
+      states: mockStates
+    };
+    dl.setConfig({ mode: "drying_limits", floor: "UG" });
+
+    const watched = dl._getWatchedEntities(dl.config);
+    assert.ok(watched.includes("input_boolean.washroom_auto_dehum_enabled"));
+    assert.ok(watched.includes("input_number.washroom_freeze_alert_temp"));
+    assert.ok(watched.includes("input_number.washroom_max_run_hours"));
+
+    const dlJson = JSON.stringify(dl.render());
+    assert.match(dlJson, /Automatic Dehumidifier/);
+    assert.match(dlJson, /Auto-Dehum:/);
+    assert.match(dlJson, /Automatic Heating/);
+    assert.match(dlJson, /Freeze Alert/);
+    assert.match(dlJson, /Max Safety Run Timer/);
+    assert.match(dlJson, /Tank Full Threshold/);
+    assert.match(dlJson, /\+30m/);
+    assert.match(dlJson, /Cap 30m/);
+    assert.match(dlJson, /Reset Tank/);
+
+    // Freeze alert cannot exceed current heatStart (8.0°C) even though entity attributes.max is 12
+    for (let i = 0; i < 12; i++) {
+      const hs = parseFloat(mockStates["input_number.washroom_auto_heat_on_temp"].state);
+      dl._stepFloatHelper("input_number.washroom_freeze_alert_temp", 6.0, 0.5, 2, Math.min(12, hs), 1);
+    }
+    assert.equal(mockStates["input_number.washroom_freeze_alert_temp"].state, "8");
+
+    // Step Max Safety Run Timer +0.5h (2.0 -> 2.5) and Tank Full Threshold +1h (6 -> 7)
+    dl._stepFloatHelper("input_number.washroom_max_run_hours", 2.0, 0.5, 0.5, 8.0, 1);
+    dl._stepHelperNumber("input_number.dehumidifier_cleaning_threshold", 6, 1, 1, 24);
+    assert.equal(mockStates["input_number.washroom_max_run_hours"].state, "2.5");
+    assert.equal(mockStates["input_number.dehumidifier_cleaning_threshold"].state, "7");
+  });
+
+  it("HAControlBase P1-1: caches _getWatchedEntities across hass ticks, skips stateless updates, and detects operator-delimited entities", async () => {
+    const { HAControlBase } = await import("../ha-control-base.js");
+    await import("../vgn-departure-card/vgn-departure-card.js");
+    await import("../vacuum-map-card/vacuum-map-card.js");
+
+    // 1. Stateless sub-elements (!cfg) skip non-language hass updates
+    const stateless = new HAControlBase();
+    const hEn1 = { language: "en", states: { "sensor.a": { state: "1" } } };
+    const hEn2 = { language: "en", states: { "sensor.a": { state: "2" } } };
+    const hDe = { language: "de", states: { "sensor.a": { state: "2" } } };
+    stateless.hass = hEn2;
+    assert.equal(stateless.shouldUpdate(new Map([["hass", hEn1]])), false);
+    stateless.hass = hDe;
+    assert.equal(stateless.shouldUpdate(new Map([["hass", hEn2]])), true);
+
+    // 2. Non-consuming \b regex detects operator-delimited & bracketed entities across expanded HA domains
+    const base = new HAControlBase();
+    const exprCfg = {
+      cond1: "!binary_sensor.door_lock&&sensor.temp_a>10",
+      cond2: "hass.states['todo.house_chores']?.state + hass.states?.[\"lawn_mower.front_yard\"]?.state",
+      cond3: "sensor.first sensor.second time.wake_alarm zone.home assist_satellite.hall_sat"
+    };
+    const detected = base._getWatchedEntities(exprCfg);
+    for (const expected of [
+      "binary_sensor.door_lock",
+      "sensor.temp_a",
+      "todo.house_chores",
+      "lawn_mower.front_yard",
+      "sensor.first",
+      "sensor.second",
+      "time.wake_alarm",
+      "zone.home",
+      "assist_satellite.hall_sat"
+    ]) {
+      assert.ok(detected.includes(expected), `Expected _getWatchedEntities to detect ${expected}`);
+    }
+
+    // 3. _watchedEntities cache prevents recomputation on global HA state ticks, while customCfg computes fresh
+    const MultiCard = registry.get("multi-state-card");
+    const card = new MultiCard();
+    let computeCalls = 0;
+    const origGet = card._getWatchedEntities.bind(card);
+    card._getWatchedEntities = (c) => {
+      if (!card._isWatchedCacheValid(c)) computeCalls++;
+      return origGet(c);
+    };
+    const watchedState1 = { state: "1" };
+    const hassA = {
+      language: "en",
+      states: {
+        "sensor.watched": watchedState1,
+        "sensor.unrelated": { state: "100" }
+      }
+    };
+    card.hass = hassA;
+    card.setConfig({ entities: [{ entity: "sensor.watched", features: [] }] });
+
+    const hassB = {
+      language: "en",
+      states: {
+        "sensor.watched": watchedState1,
+        "sensor.unrelated": { state: "101" }
+      }
+    };
+    card.hass = hassB;
+    assert.equal(card.shouldUpdate(new Map([["hass", hassA]])), false);
+    assert.equal(computeCalls, 1, "First shouldUpdate computes and caches _watchedEntities");
+
+    const hassC = {
+      language: "en",
+      states: {
+        "sensor.watched": watchedState1,
+        "sensor.unrelated": { state: "102" }
+      }
+    };
+    card.hass = hassC;
+    assert.equal(card.shouldUpdate(new Map([["hass", hassB]])), false);
+    assert.equal(computeCalls, 1, "Subsequent hass ticks must reuse cached _watchedEntities without recomputing");
+
+    // Calling _getWatchedEntities(customCfg) with a different config object computes fresh without corrupting cache
+    const customWatched = card._getWatchedEntities({ entities: [{ entity: "sensor.other_custom", features: [] }] });
+    assert.ok(customWatched.includes("sensor.other_custom"));
+    assert.ok(!customWatched.includes("sensor.watched"));
+
+    // Invalidating this._watchedEntities = null forces fresh recomputation on next tick
+    card._watchedEntities = null;
+    const hassD = {
+      language: "en",
+      states: {
+        "sensor.watched": { state: "2" },
+        "sensor.unrelated": { state: "102" }
+      }
+    };
+    card.hass = hassD;
+    assert.equal(card.shouldUpdate(new Map([["hass", hassC]])), true);
+    assert.equal(computeCalls, 3);
+  });
+
+  it("MultiStateCard ACTION-01: .live-divider wires pointer hold_action and suppresses subsequent tap click", async () => {
+    const MultiCard = registry.get("multi-state-card");
+    const card = new MultiCard();
+    let tapCalls = 0;
+    card.hass = {
+      callService: () => { tapCalls++; },
+      states: { "sensor.eg_robot_display_state": { state: "Cleaning", attributes: {} } }
+    };
+    const entConf = {
+      entity: "sensor.eg_robot_display_state",
+      tap_action: { action: "perform-action", perform_action: "script.robot_pause" },
+      hold_action: { action: "fire-dom-event", group_popup: { heading: "Robot Controls", body: {} } },
+      features: []
+    };
+    card.setConfig({ divider_mode: true, entities: [entConf] });
+
+    // Verify rendered .live-divider template binds @pointerdown and _handleTileClick
+    const rendered = card.render();
+    const mappedItems = rendered.values.find((v) => Array.isArray(v) && v.length > 0 && Array.isArray(v[0]?.values));
+    assert.ok(mappedItems, "Expected MultiStateCard.render() to produce mapped entity templates");
+    const dividerItem = mappedItems[0];
+    const handlerFns = dividerItem.values.filter((v) => typeof v === "function");
+    assert.ok(handlerFns.length >= 6, "Expected .live-divider to bind pointerdown/up/cancel/leave, click, and contextmenu handlers");
+
+    // Simulate 500ms pointerdown hold via the bound @pointerdown handler followed by click via _handleTileClick
+    handlerFns[0]({ button: 0, pointerType: "touch" });
+    await new Promise((r) => setTimeout(r, 540));
+    assert.equal(card._events.length, 1);
+    assert.equal(card._events[0].type, "ll-custom");
+    assert.equal(card._events[0].detail.group_popup.heading, "Robot Controls");
+
+    // Subsequent click after hold must be suppressed (no hass-action event dispatched)
+    handlerFns[4]();
+    assert.equal(card._events.length, 1, "Divider tap_action must be suppressed right after hold_action fires");
+
+    // Normal tap click dispatches hass-action tap
+    handlerFns[4]();
+    assert.equal(card._events.length, 2);
+    assert.equal(card._events[1].type, "hass-action");
+    assert.equal(card._events[1].detail.action, "tap");
+  });
+
+  it("FloorplanSvgCard v1.1.7, RadiatorControlCard v1.1.6, ApplianceActivityCard v1.0.1, LightControlCard v1.0.8 & DataManager caches", async () => {
+    await import("../feature-renderer-card/feature-renderer-card.js");
+    await import("../feature-renderer-card/progress-bar-feature.js");
+    await import("../light-control-card/light-control-card.js");
+    const { TaskDataManager } = await import("../utilities/task/task-data-manager.js");
+    const { CalendarDataManager } = await import("../utilities/calendar/calendar-data-manager.js");
+    const { CalendarEventModel } = await import("../utilities/calendar/calendar-event-model.js");
+
+    // 1. FloorplanSvgCard v1.1.7: 45s timeline history cache + incremental live append (0 extra SQLite calls on door open)
+    const FpCard = registry.get("floorplan-svg-card");
+    const fp = new FpCard();
+    let apiCalls = 0;
+    const sharedCallApi = async () => {
+      apiCalls++;
+      return [[
+        { entity_id: "binary_sensor.main_door", state: "off", last_changed: new Date(Date.now() - 3600000).toISOString() }
+      ]];
+    };
+    fp.hass = {
+      callApi: sharedCallApi,
+      states: {
+        "binary_sensor.main_door": { state: "off", last_changed: new Date(Date.now() - 3600000).toISOString() }
+      }
+    };
+    fp.setConfig({ mode: "safety_hub", floor: "EG" });
+    await fp._maybeFetchTimelineHistory();
+    assert.equal(apiCalls, 1);
+
+    // Door opens 2s later -> incremental append updates _historySeries WITHOUT re-querying SQLite!
+    const liveOpenIso = new Date().toISOString();
+    fp.hass = {
+      callApi: sharedCallApi,
+      states: {
+        "binary_sensor.main_door": { state: "on", last_changed: liveOpenIso }
+      }
+    };
+    await fp._maybeFetchTimelineHistory();
+    assert.equal(apiCalls, 1, "Door state transition within 45s TTL must append incrementally without re-querying SQLite");
+    const doorSeries = fp._historySeries["binary_sensor.main_door"];
+    assert.equal(doorSeries[doorSeries.length - 1].state, "on");
+
+    // FloorplanSvgCard kiosk_control: UG title vs EG Tab 20 WiFi title & custom max brightness (e.g. max=100)
+    const ugKiosk = new FpCard();
+    const kioskCalls = [];
+    ugKiosk.hass = {
+      callService: (d, s, data) => kioskCalls.push({ d, s, data }),
+      states: {
+        "number.redmi_9_screen_brightness": { state: "50", attributes: { max: 100 } }
+      }
+    };
+    ugKiosk.setConfig({ mode: "kiosk_control", floor: "UG", kiosk_prefix: "redmi_9" });
+    const ugJson = JSON.stringify(ugKiosk.render());
+    assert.match(ugJson, /UG Wall Kiosk/);
+    assert.doesNotMatch(ugJson, /Tab 20 WiFi/);
+    assert.match(ugJson, /50%/);
+    ugKiosk._stepKioskBrightness("number.redmi_9_screen_brightness", 10);
+    assert.equal(kioskCalls[0].data.value, 60);
+
+    // FloorplanSvgCard drying_limits: fallback tank reset when script.dehumidifier_mark_emptied is absent
+    const dlFallback = new FpCard();
+    const dlCalls = [];
+    dlFallback.hass = {
+      callService: (d, s, data) => dlCalls.push({ d, s, data }),
+      states: {
+        "input_boolean.dehumidifier_tank_full": { state: "on" },
+        "input_number.dehumidifier_run_time": { state: "6.0" }
+      }
+    };
+    dlFallback.setConfig({ mode: "drying_limits", floor: "UG" });
+    dlFallback._resetDehumidifierTank();
+    assert.equal(dlCalls.length, 2);
+    assert.deepEqual(dlCalls[0], { d: "input_boolean", s: "turn_off", data: { entity_id: "input_boolean.dehumidifier_tank_full" } });
+    assert.deepEqual(dlCalls[1], { d: "input_number", s: "set_value", data: { entity_id: "input_number.dehumidifier_run_time", value: 0 } });
+
+    // 2. RadiatorControlCard v1.1.6: NaN runTime guard, 'locked' child lock, and non-washroom thresholds isolation
+    const RadCard = registry.get("radiator-control-card");
+    const rad = new RadCard();
+    rad.hass = {
+      states: {
+        "climate.office_rad": { state: "heat", attributes: { temperature: 21, min_temp: 0, max_temp: 28 } },
+        "sensor.office_temp": { state: "19.0", attributes: {} },
+        "input_select.office_mode": { state: "Dehumidify", attributes: { options: ["None", "Heating", "Dehumidify"] } },
+        "input_number.dehumidifier_run_time": { state: "unavailable" },
+        "input_number.dehumidifier_cleaning_threshold": { state: "unavailable" },
+        "lock.office_child_lock": { state: "locked" },
+        "input_number.washroom_temp_alert_low": { state: "25" }
+      }
+    };
+    rad.setConfig({
+      climate_entity: "climate.office_rad",
+      sensor_entity: "sensor.office_temp",
+      select_entity: "input_select.office_mode",
+      run_time_entity: "input_number.dehumidifier_run_time",
+      cleaning_threshold_entity: "input_number.dehumidifier_cleaning_threshold",
+      child_lock_entity: "lock.office_child_lock",
+      temperature_thresholds: [{ value: 18, color: "#10b981" }]
+    });
+    const radJson = JSON.stringify(rad.render());
+    assert.doesNotMatch(radJson, /NaN%/, "Progress bar width must never emit NaN%");
+    assert.ok(!rad._getWatchedEntities(rad.config).includes("input_number.washroom_temp_alert_low"), "Non-washroom radiator must not watch washroom helpers");
+
+    // 3. ProgressBarFeature color_expression & FeatureRendererCard clearing stale color
+    const ProgFeat = registry.get("progress-bar-feature");
+    const pf = new ProgFeat();
+    pf.hass = { states: { "sensor.load": { state: "85", attributes: {} } } };
+    pf.stateObj = pf.hass.states["sensor.load"];
+    pf.setConfig({ min: 0, max: 100, color_expression: "Number(state) > 80 ? '#ef4444' : '#10b981'" });
+    assert.match(JSON.stringify(pf.render()), /#ef4444/);
+
+    // 4. LightControlCard v1.0.8: entity not found message & 180ms slider throttle
+    const LightCard = registry.get("light-control-card");
+    const lc = new LightCard();
+    const lightCalls = [];
+    lc.hass = {
+      callService: (d, s, data) => lightCalls.push({ d, s, data }),
+      states: { "light.desk": { state: "on", attributes: { brightness: 128, supported_color_modes: ["brightness"] } } }
+    };
+    lc.setConfig({ entity: "light.missing_bulb" });
+    assert.match(JSON.stringify(lc.render()), /Entity not found: light\.missing_bulb/);
+
+    lc.setConfig({ entity: "light.desk" });
+    lc._setBrightness({ target: { value: "20" } });
+    lc._setBrightness({ target: { value: "50" } });
+    lc._setBrightness({ target: { value: "80" } });
+    assert.equal(lightCalls.length, 1, "Immediate leading call fires once while rapid intermediate inputs coalesce");
+    await new Promise((r) => setTimeout(r, 220));
+    assert.equal(lightCalls.length, 2, "Trailing throttled call delivers final slider value");
+    assert.equal(lightCalls[1].data.brightness, Math.round(0.8 * 255));
+    lc.disconnectedCallback();
+
+    // 5. TaskDataManager & CalendarDataManager 15s deduplication cache + CalendarEventModel null-safe start
+    let todoWsCount = 0;
+    const mockTodoHass = {
+      states: { "todo.test": { state: "1", last_updated: "2026-12-30T09:00:00Z" } },
+      callWS: async () => { todoWsCount++; return { items: [{ uid: "1", summary: "Buy milk", status: "needs_action" }] }; }
+    };
+    const tdm1 = new TaskDataManager(mockTodoHass);
+    const tdm2 = new TaskDataManager(mockTodoHass);
+    const [tRes1, tRes2] = await Promise.all([tdm1.fetchTasks(["todo.test"]), tdm2.fetchTasks(["todo.test"])]);
+    assert.equal(todoWsCount, 1, "Concurrent TaskDataManager fetches must deduplicate into 1 WS call");
+    assert.equal(tRes1.length, 1);
+    assert.equal(tRes2.length, 1);
+
+    let calApiCount = 0;
+    const mockCalHass = {
+      states: { "calendar.test": { state: "off", last_updated: "2026-12-30T09:00:00Z" } },
+      callApi: async () => { calApiCount++; return [{ summary: "Sync", start: { date: "2026-12-30" }, end: { date: "2026-12-31" } }]; }
+    };
+    const cdm1 = new CalendarDataManager(mockCalHass);
+    const cdm2 = new CalendarDataManager(mockCalHass);
+    const rangeStart = new Date(2026, 11, 30, 0, 0, 0);
+    const rangeEnd = new Date(2026, 11, 30, 23, 59, 59);
+    await Promise.all([cdm1.fetchEvents(["calendar.test"], rangeStart, rangeEnd), cdm2.fetchEvents(["calendar.test"], rangeStart, rangeEnd)]);
+    assert.equal(calApiCount, 1, "Concurrent CalendarDataManager fetches must deduplicate into 1 REST call");
+
+    const malformedModel = new CalendarEventModel({}, "calendar.test");
+    assert.equal(malformedModel.isAllDay, true);
   });
 });

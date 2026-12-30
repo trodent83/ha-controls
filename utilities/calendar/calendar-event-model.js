@@ -25,19 +25,19 @@ export class CalendarEventModel {
          * Raw event object from Home Assistant.
          * @type {Object}
          */
-        this.originEvent = originEvent;
+        this.originEvent = originEvent || {};
         /**
          * Start Date of the event.
          * @type {Date}
          * @private
          */
-        this._start = this._parseEventDate(originEvent.start);
+        this._start = this._parseEventDate(originEvent?.start);
         /**
          * End Date of the event.
          * @type {Date}
          * @private
          */
-        this._end = this._parseEventDate(originEvent.end);
+        this._end = this._parseEventDate(originEvent?.end);
     }
 
     /**
@@ -56,13 +56,13 @@ export class CalendarEventModel {
      * Event summary/title text.
      * @type {string}
      */
-    get summary() { return this.originEvent.summary; }
+    get summary() { return this.originEvent?.summary; }
 
     /**
      * Sourcing calendar entity ID.
      * @type {string}
      */
-    get entity_id() { return this.originEvent.entity_id; }
+    get entity_id() { return this.originEvent?.entity_id; }
     
     /**
      * Checks if this is an all-day event (lacks a specific start time).
@@ -71,7 +71,7 @@ export class CalendarEventModel {
      */
     get isAllDay() {
         // If dateTime is missing, it is an all-day event (only date is provided).
-        return !this.originEvent.start.dateTime;
+        return !this.originEvent?.start?.dateTime;
     }
 
     /**

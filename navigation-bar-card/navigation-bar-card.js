@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.6';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.7';
 
 /**
  * NavigationBarCard
@@ -32,6 +32,7 @@ class NavigationBarCard extends HAControlThresholdBase {
     this._isUpdatingCounts = false;
     this._actionHoldTimer = null;
     this._actionHoldFired = false;
+    this._hasConnected = false;
     this._currentPath = typeof window !== "undefined" ? (window.location?.pathname || "") : "";
     this._onLocationChanged = () => {
       const nextPath = typeof window !== "undefined" ? (window.location?.pathname || "") : "";
@@ -55,6 +56,7 @@ class NavigationBarCard extends HAControlThresholdBase {
 
   connectedCallback() {
     super.connectedCallback();
+    this._hasConnected = true;
     if (typeof window !== "undefined") {
       window.addEventListener("location-changed", this._onLocationChanged);
       window.addEventListener("popstate", this._onLocationChanged);
@@ -91,7 +93,9 @@ class NavigationBarCard extends HAControlThresholdBase {
   get translationVersion() { return VERSION; }
 
   _getWatchedEntities(config) {
-    const entities = new Set(super._getWatchedEntities(config) || []);
+    const cfg = config !== undefined ? config : this.config;
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
+    const entities = new Set(super._getWatchedEntities(cfg) || []);
     const collect = (entry) => {
       if (!entry || typeof entry !== "object") return;
       if (entry.entity) entities.add(entry.entity);
@@ -105,9 +109,9 @@ class NavigationBarCard extends HAControlThresholdBase {
         entry.thresholds.forEach(t => { if (t?.entity) entities.add(t.entity); });
       }
     };
-    (this.config?.items || []).forEach(collect);
-    (this.config?.actions || []).forEach(collect);
-    return Array.from(entities);
+    (cfg?.items || []).forEach(collect);
+    (cfg?.actions || []).forEach(collect);
+    return this._cacheWatchedEntities(cfg, Array.from(entities));
   }
 
   static getStubConfig() {
@@ -183,10 +187,13 @@ class NavigationBarCard extends HAControlThresholdBase {
    */
   async _updateFilteredCounts() {
     if (!this.hass || !this.config || this._isUpdatingCounts) return;
+    if (this._hasConnected && !this.isConnected) return;
 
     const items = this.config.items || [];
+    const nowLocal = new Date();
+    const todayPrefix = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
 
-    // Synchronous pre-check: skip async work entirely unless a todo/calendar counter entity changed
+    // Synchronous pre-check: skip async work entirely unless a todo/calendar counter entity or local date changed
     const anyChanged = items.some((item, idx) => {
       if (item.disabled || !item.show_counter || !item.entity || item.attribute) return false;
       if (!item.entity.startsWith("todo.") && !item.entity.startsWith("calendar.")) return false;
@@ -194,7 +201,8 @@ class NavigationBarCard extends HAControlThresholdBase {
       if (!stateObj) return false;
       if (["unavailable", "unknown"].includes(stateObj.state)) return false;
       const cacheKey = `${idx}:${item.entity}`;
-      return this._lastFetchedStates[cacheKey] !== stateObj.last_updated;
+      const stamp = `${todayPrefix}|${stateObj.last_updated || ""}`;
+      return this._lastFetchedStates[cacheKey] !== stamp;
     });
     if (!anyChanged) return;
 
@@ -203,23 +211,22 @@ class NavigationBarCard extends HAControlThresholdBase {
       const newCounts = { ...this._filteredCounts };
       let needsUpdate = false;
 
-      for (let idx = 0; idx < items.length; idx++) {
-        const item = items[idx];
-        if (item.disabled || !item.show_counter || !item.entity || item.attribute) continue;
+      await Promise.all(items.map(async (item, idx) => {
+        if (item.disabled || !item.show_counter || !item.entity || item.attribute) return;
 
         const entityId = item.entity;
         const cacheKey = `${idx}:${entityId}`;
         const stateObj = this.hass.states[entityId];
-        if (!stateObj) continue;
+        if (!stateObj) return;
 
         // Skip fetching when entity is temporarily unavailable or unknown (e.g. during integration reload)
         if (["unavailable", "unknown"].includes(stateObj.state)) {
-          continue;
+          return;
         }
 
-        const lastUpdated = stateObj.last_updated;
-        if (this._lastFetchedStates[cacheKey] === lastUpdated) {
-          continue;
+        const stamp = `${todayPrefix}|${stateObj.last_updated || ""}`;
+        if (this._lastFetchedStates[cacheKey] === stamp) {
+          return;
         }
 
         // Use pre-compiled regex filters from setConfig
@@ -257,21 +264,18 @@ class NavigationBarCard extends HAControlThresholdBase {
                 });
               }
 
-              // Apply show_completed
               const showCompleted = item.show_completed === true;
               if (!showCompleted) {
                 tasks = tasks.filter(t => t.status !== 'completed');
               }
 
-              // Apply show_no_due_date
               const showNoDueDate = item.show_no_due_date !== false;
               if (!showNoDueDate) {
                 tasks = tasks.filter(t => t.due);
               }
 
-              // Apply max_days
-              const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days) : null;
-              if (maxDays !== null) {
+              const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days, 10) : null;
+              if (maxDays !== null && Number.isFinite(maxDays)) {
                 const cutoff = new Date();
                 cutoff.setDate(cutoff.getDate() + maxDays);
                 cutoff.setHours(23, 59, 59, 999);
@@ -283,13 +287,12 @@ class NavigationBarCard extends HAControlThresholdBase {
               }
 
               newCounts[idx] = tasks.length;
-              this._lastFetchedStates[cacheKey] = lastUpdated;
+              this._lastFetchedStates[cacheKey] = stamp;
               needsUpdate = true;
             }
           } catch (e) {
             const errMsg = e?.message || e?.code || (typeof e === 'object' ? JSON.stringify(e) : String(e));
             console.warn(`[NavigationBarCard] Could not fetch tasks for ${entityId}: ${errMsg}`);
-            // Retain previous count or fallback to numeric state if available
             if (newCounts[idx] === undefined && !isNaN(parseInt(stateObj.state, 10))) {
               newCounts[idx] = parseInt(stateObj.state, 10);
               needsUpdate = true;
@@ -300,9 +303,9 @@ class NavigationBarCard extends HAControlThresholdBase {
             const start = new Date();
             start.setHours(0, 0, 0, 0);
 
-            const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days) : 7;
+            const maxDays = item.max_days !== undefined && item.max_days !== null && item.max_days !== '' ? parseInt(item.max_days, 10) : 7;
             const end = new Date();
-            end.setDate(end.getDate() + maxDays);
+            end.setDate(end.getDate() + (Number.isFinite(maxDays) ? maxDays : 7));
             end.setHours(23, 59, 59, 999);
 
             const startStr = start.toISOString();
@@ -332,13 +335,13 @@ class NavigationBarCard extends HAControlThresholdBase {
                 });
               }
 
-              const maxItems = item.max_items !== undefined && item.max_items !== null && item.max_items !== '' ? parseInt(item.max_items) : null;
-              if (maxItems !== null) {
+              const maxItems = item.max_items !== undefined && item.max_items !== null && item.max_items !== '' ? parseInt(item.max_items, 10) : null;
+              if (maxItems !== null && Number.isFinite(maxItems)) {
                 filteredEvents = filteredEvents.slice(0, maxItems);
               }
 
               newCounts[idx] = filteredEvents.length;
-              this._lastFetchedStates[cacheKey] = lastUpdated;
+              this._lastFetchedStates[cacheKey] = stamp;
               needsUpdate = true;
             }
           } catch (e) {
@@ -346,8 +349,9 @@ class NavigationBarCard extends HAControlThresholdBase {
             console.warn(`[NavigationBarCard] Could not fetch calendar events for ${entityId}: ${errMsg}`);
           }
         }
-      }
+      }));
 
+      if (this._hasConnected && !this.isConnected) return;
       if (needsUpdate) {
         this._filteredCounts = newCounts;
         this.requestUpdate();

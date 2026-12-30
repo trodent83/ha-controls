@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.7';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.8';
 
 /**
  * LightControlCard
@@ -20,6 +20,45 @@ class LightControlCard extends HAControlBase {
       ...super.properties,
       config: {}
     };
+  }
+
+  constructor() {
+    super();
+    this._sliderThrottles = new Map();
+  }
+
+  disconnectedCallback() {
+    for (const state of this._sliderThrottles.values()) {
+      if (state.timer) clearTimeout(state.timer);
+    }
+    this._sliderThrottles.clear();
+    super.disconnectedCallback();
+  }
+
+  _throttleServiceCall(key, fn, delayMs = 180) {
+    const now = Date.now();
+    let state = this._sliderThrottles.get(key);
+    if (!state) {
+      state = { lastAt: 0, timer: null, pendingFn: null };
+      this._sliderThrottles.set(key, state);
+    }
+    const elapsed = now - state.lastAt;
+    if (elapsed >= delayMs && !state.timer) {
+      state.lastAt = now;
+      fn();
+      return;
+    }
+    state.pendingFn = fn;
+    if (!state.timer) {
+      const wait = Math.max(0, delayMs - elapsed);
+      state.timer = setTimeout(() => {
+        state.timer = null;
+        state.lastAt = Date.now();
+        const pending = state.pendingFn;
+        state.pendingFn = null;
+        if (pending) pending();
+      }, wait);
+    }
   }
 
   get translationPath() { return "/local/ha-controls/light-control-card/translations"; }
@@ -85,11 +124,15 @@ class LightControlCard extends HAControlBase {
    */
   _setBrightness(e) {
     if (!this.hass || !this.config) return;
-    const value = parseInt(e.target.value);
+    const value = parseInt(e.target.value, 10);
+    if (isNaN(value)) return;
     const brightness = Math.round((value / 100) * 255);
-    this.hass.callService("light", "turn_on", {
-      entity_id: this.config.entity,
-      brightness: brightness
+    const entityId = this.config.entity;
+    this._throttleServiceCall("brightness", () => {
+      this.hass?.callService?.("light", "turn_on", {
+        entity_id: entityId,
+        brightness: brightness
+      });
     });
   }
 
@@ -103,9 +146,12 @@ class LightControlCard extends HAControlBase {
     if (!this.hass || !this.config) return;
     const value = parseInt(e.target.value, 10);
     if (isNaN(value)) return;
-    this.hass.callService("light", "turn_on", {
-      entity_id: this.config.entity,
-      color_temp_kelvin: value
+    const entityId = this.config.entity;
+    this._throttleServiceCall("color_temp", () => {
+      this.hass?.callService?.("light", "turn_on", {
+        entity_id: entityId,
+        color_temp_kelvin: value
+      });
     });
   }
 
@@ -118,10 +164,14 @@ class LightControlCard extends HAControlBase {
    */
   _setColorHue(e) {
     if (!this.hass || !this.config) return;
-    const value = parseInt(e.target.value);
-    this.hass.callService("light", "turn_on", {
-      entity_id: this.config.entity,
-      hs_color: [value, 100]
+    const value = parseInt(e.target.value, 10);
+    if (isNaN(value)) return;
+    const entityId = this.config.entity;
+    this._throttleServiceCall("hs_color", () => {
+      this.hass?.callService?.("light", "turn_on", {
+        entity_id: entityId,
+        hs_color: [value, 100]
+      });
     });
   }
 
@@ -132,9 +182,11 @@ class LightControlCard extends HAControlBase {
     const stateObj = this.hass.states[entityId];
 
     if (!stateObj) {
+      const locMsg = this._localize('entity_not_found_msg', { entity: entityId });
+      const errText = locMsg && locMsg !== 'entity_not_found_msg' ? locMsg : `Entity not found: ${entityId}`;
       return html`
         <div style="color: var(--error-color); padding: 16px; border: 1px solid var(--error-color); border-radius: 8px;">
-          ${this._localize('unrecognized_settings', { keys: entityId }) || `Entity not found: ${entityId}`}
+          ${errText}
         </div>
       `;
     }

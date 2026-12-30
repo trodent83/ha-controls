@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
 
 /**
  * TaskListCardEditor
@@ -356,6 +356,11 @@ class TaskListCardEditor extends HAControlBase {
 
     if (this._config.block_future_toggles !== undefined) {
       addIfDiff("block_future_toggles", true);
+    }
+    addIfDiff("hold_action", "delay");
+    addIfDiff("hold_delay_ms", 500);
+    if (!this._config.entities && this._config.entity !== undefined) {
+      cleaned.entity = this._config.entity;
     }
     if (this._config.default_due_date_color !== undefined) cleaned.default_due_date_color = this._config.default_due_date_color;
     if (this._config.day_separator_color !== undefined) cleaned.day_separator_color = this._config.day_separator_color;

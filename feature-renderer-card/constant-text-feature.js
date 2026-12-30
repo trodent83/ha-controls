@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.1";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
 
 /**
  * ConstantTextFeature
@@ -23,6 +23,7 @@ class ConstantTextFeature extends HAControlBase {
    */
   static get properties() {
     return {
+      ...super.properties,
       hass: { attribute: false },
       config: { state: true },
       stateObj: { attribute: false },

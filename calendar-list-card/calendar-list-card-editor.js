@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = "1.0.35";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.36';
 
 /**
  * CalendarListCardEditor
@@ -83,6 +83,7 @@ class CalendarListCardEditor extends HAControlBase {
       "show_finished_events",
       "show_color_badges",
       "show_grouping_headers",
+      "flat",
       "default_due_date_color",
       "date_separator_color",
       "day_separator_color",
@@ -290,6 +291,7 @@ class CalendarListCardEditor extends HAControlBase {
     if (this._config.max_days !== undefined) cleaned.max_days = this._config.max_days;
     if (this._config.max_items !== undefined) cleaned.max_items = this._config.max_items;
     if (this._config.max_height !== undefined) cleaned.max_height = this._config.max_height;
+    if (this._config.start_date !== undefined) cleaned.start_date = this._config.start_date;
 
     addIfDiff("show_due_date", true);
     addIfDiff("show_description", false);
@@ -297,6 +299,9 @@ class CalendarListCardEditor extends HAControlBase {
     addIfDiff("show_source", false);
     addIfDiff("show_refresh_button", false);
     addIfDiff("show_finished_events", true);
+    addIfDiff("show_color_badges", true);
+    addIfDiff("show_grouping_headers", true);
+    addIfDiff("flat", false);
 
     addIfDiff("separator_mode", "day");
     addIfDiff("date_separator_color", "transparent");
@@ -305,6 +310,7 @@ class CalendarListCardEditor extends HAControlBase {
     if (this._config.day_separator_color !== undefined) cleaned.day_separator_color = this._config.day_separator_color;
     if (this._config.due_in_days_separator_color !== undefined) cleaned.due_in_days_separator_color = this._config.due_in_days_separator_color;
     if (this._config.source_color !== undefined) cleaned.source_color = this._config.source_color;
+    if (!this._config.entities && this._config.entity !== undefined) cleaned.entity = this._config.entity;
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
@@ -312,6 +318,7 @@ class CalendarListCardEditor extends HAControlBase {
           const e = { entity: ent.entity };
           if (ent.name !== undefined) e.name = ent.name;
           if (ent.color !== undefined) e.color = ent.color;
+          if (ent.role !== undefined) e.role = ent.role;
           if (ent.filters !== undefined) e.filters = ent.filters;
           return e;
         }
@@ -609,6 +616,11 @@ class CalendarListCardEditor extends HAControlBase {
                   .configValue="${'show_source'}"
                   @change="${(e) => this._valueChanged(e)}"
                 >${this._localize('show_source') || 'Show source calendar'}</ha-switch>
+                <ha-switch
+                  .checked="${this._config.flat === true}"
+                  .configValue="${'flat'}"
+                  @change="${(e) => this._valueChanged(e)}"
+                >Flat Border / Zero Elevation</ha-switch>
               </div>
               <ha-input
                 label="${this._localize('default_color') || 'Default Color'}"

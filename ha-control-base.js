@@ -2,6 +2,63 @@ const LitElement = window.LitElement || Object.getPrototypeOf(customElements.get
 export const html = LitElement.prototype.html;
 export const css = LitElement.prototype.css;
 
+// Internal module version: 0.8.1 (import query ?v=0.8.0 preserved for subclass compatibility)
+const HA_ENTITY_DOMAINS = new Set([
+  "alarm_control_panel",
+  "assist_satellite",
+  "automation",
+  "binary_sensor",
+  "button",
+  "calendar",
+  "camera",
+  "climate",
+  "counter",
+  "cover",
+  "date",
+  "datetime",
+  "device_tracker",
+  "event",
+  "fan",
+  "group",
+  "humidifier",
+  "image",
+  "input_boolean",
+  "input_button",
+  "input_datetime",
+  "input_number",
+  "input_select",
+  "input_text",
+  "lawn_mower",
+  "light",
+  "lock",
+  "media_player",
+  "notify",
+  "number",
+  "persistent_notification",
+  "person",
+  "remote",
+  "scene",
+  "schedule",
+  "script",
+  "select",
+  "sensor",
+  "siren",
+  "stt",
+  "sun",
+  "switch",
+  "text",
+  "time",
+  "timer",
+  "todo",
+  "tts",
+  "update",
+  "vacuum",
+  "valve",
+  "water_heater",
+  "weather",
+  "zone"
+]);
+
 // Global translation cache shared across card instances to prevent duplicate HTTP requests
 const translationCache = {};
 
@@ -38,10 +95,35 @@ export class HAControlBase extends LitElement {
     this._fallbackStrings = {};
     this._loadedLang = null;
     this._translationsLoaded = false;
+    this._watchedEntities = null;
+    this._watchedConfigRef = null;
+    this._watchedStateId = null;
+  }
+
+  _isWatchedCacheValid(config) {
+    const stateId = this.stateObj?.entity_id || null;
+    return (
+      Array.isArray(this._watchedEntities) &&
+      config !== undefined &&
+      this._watchedConfigRef === config &&
+      this._watchedStateId === stateId
+    );
+  }
+
+  _cacheWatchedEntities(config, list) {
+    const normalized = Array.isArray(list) ? list : Array.from(list || []);
+    const activeCfg = this.config || this._config;
+    if (!activeCfg || config === activeCfg) {
+      this._watchedEntities = normalized;
+      this._watchedConfigRef = config;
+      this._watchedStateId = this.stateObj?.entity_id || null;
+    }
+    return normalized;
   }
 
   _getWatchedEntities(config) {
-    if (this._watchedEntities && (!this.stateObj?.entity_id || this._watchedEntities.includes(this.stateObj.entity_id))) {
+    const isBaseImpl = this._getWatchedEntities === HAControlBase.prototype._getWatchedEntities;
+    if (isBaseImpl && this._isWatchedCacheValid(config)) {
       return this._watchedEntities;
     }
 
@@ -50,11 +132,11 @@ export class HAControlBase extends LitElement {
       entities.add(this.stateObj.entity_id);
     }
     if (!config) {
-      this._watchedEntities = Array.from(entities);
-      return this._watchedEntities;
+      const emptyList = Array.from(entities);
+      return isBaseImpl ? this._cacheWatchedEntities(config, emptyList) : emptyList;
     }
 
-    const entityRegex = /(?:^|['"/\s(\[{])([a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+)(?:$|['"/\s)\]}])/g;
+    const entityRegex = /\b([a-z0-9_]+\.[a-z0-9_]+)\b/gi;
 
     const scanObject = (obj) => {
       if (!obj) return;
@@ -62,9 +144,13 @@ export class HAControlBase extends LitElement {
         let match;
         entityRegex.lastIndex = 0;
         while ((match = entityRegex.exec(obj)) !== null) {
-          const parts = match[1].split('.');
-          if (parts.length === 2 && /^(light|switch|sensor|binary_sensor|input_select|input_number|input_text|input_boolean|media_player|climate|vacuum|timer|weather|todo|person|device_tracker|group|automation|script|scene|notify|number|select|update|button|calendar|cover|fan|lock|camera|sun|alarm_control_panel|water_heater|humidifier|valve|remote|input_datetime|counter|schedule|event|siren|image)$/.test(parts[0])) {
-            entities.add(match[1]);
+          const candidate = match[1];
+          const dotIdx = candidate.indexOf('.');
+          if (dotIdx > 0) {
+            const domain = candidate.slice(0, dotIdx).toLowerCase();
+            if (HA_ENTITY_DOMAINS.has(domain)) {
+              entities.add(candidate);
+            }
           }
         }
       } else if (Array.isArray(obj)) {
@@ -72,7 +158,7 @@ export class HAControlBase extends LitElement {
       } else if (typeof obj === 'object') {
         Object.keys(obj).forEach(key => {
           if (key === 'entity' && typeof obj[key] === 'string') {
-            entities.add(obj[key]);
+            if (obj[key]) entities.add(obj[key]);
           } else {
             scanObject(obj[key]);
           }
@@ -81,8 +167,8 @@ export class HAControlBase extends LitElement {
     };
 
     scanObject(config);
-    this._watchedEntities = Array.from(entities);
-    return this._watchedEntities;
+    const result = Array.from(entities);
+    return isBaseImpl ? this._cacheWatchedEntities(config, result) : result;
   }
 
   /**
@@ -95,8 +181,9 @@ export class HAControlBase extends LitElement {
    * @returns {boolean} True if the control should update and re-render, false otherwise
    */
   shouldUpdate(changedProps) {
-    if (changedProps.has('config') || changedProps.has('stateObj')) {
+    if (changedProps.has('config') || changedProps.has('_config') || changedProps.has('stateObj')) {
       this._watchedEntities = null;
+      this._watchedConfigRef = null;
     }
 
     // If any property other than 'hass' changed, we must update
@@ -107,13 +194,18 @@ export class HAControlBase extends LitElement {
 
     if (changedProps.has('hass')) {
       const oldHass = changedProps.get('hass');
-      if (!oldHass || !this.hass || !this.config) return true;
+      if (!oldHass || !this.hass) return true;
       if (oldHass.language !== this.hass.language) return true;
 
-      const watched = this._getWatchedEntities(this.config);
+      const cfg = this.config || this._config;
+      if (!cfg) return false;
+
+      const watched = this._isWatchedCacheValid(cfg)
+        ? this._watchedEntities
+        : this._cacheWatchedEntities(cfg, this._getWatchedEntities(cfg));
       let hasChanges = false;
       
-      const debugEnabled = window.haControlsDebug || window.location?.search?.includes('ha_debug') || this.config?.debug;
+      const debugEnabled = window.haControlsDebug || window.location?.search?.includes('ha_debug') || cfg?.debug;
 
       for (const entityId of watched) {
         const stateObj = this.hass.states[entityId];
@@ -386,12 +478,14 @@ export class HAControlBase extends LitElement {
 
     // While the shared CSSStyleSheet is fetching, attach via promise & render <link> temporarily to prevent FOUC
     entry.promise.then((sheet) => {
-      if (sheet && this.isConnected && this.shadowRoot) {
+      if (sheet && this.shadowRoot) {
         const sheets = this.shadowRoot.adoptedStyleSheets || [];
         if (!sheets.includes(sheet)) {
           this.shadowRoot.adoptedStyleSheets = [...sheets, sheet];
         }
-        this.requestUpdate();
+        if (this.isConnected) {
+          this.requestUpdate();
+        }
       }
     });
 

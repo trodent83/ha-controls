@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.1';
 
 /**
  * VGNDepartureCardEditor
@@ -11,7 +11,7 @@ const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
  */
 class VGNDepartureCardEditor extends HAControlBase {
   static get properties() {
-    return { ...super.properties, config: {} };
+    return { ...super.properties, config: {}, _config: {} };
   }
 
   get translationPath() { return "/local/ha-controls/vgn-departure-card/translations"; }
@@ -19,6 +19,7 @@ class VGNDepartureCardEditor extends HAControlBase {
 
   setConfig(config) {
     this.config = config;
+    this._config = config;
     const knownKeys = [
       'mode', 'flat', 'direction_entity', 'holiday_entity', 'outbound_watches', 'return_watches',
       'calendar_entity', 'alert_overrides_helper', 'stop_dhid', 'stop_name', 'time_from', 'time_to',
@@ -51,14 +52,19 @@ class VGNDepartureCardEditor extends HAControlBase {
   }
 
   _valueChanged(path, value) {
-    if (!this.config) return;
-    const newConfig = { ...this.config };
+    const baseCfg = this.config || this._config;
+    if (!baseCfg) return;
+    const newConfig = { ...baseCfg };
 
-    if (path === 'watches') {
-      newConfig.watches = value;
+    if (path === 'watches' || path === 'outbound_watches' || path === 'return_watches') {
+      newConfig[path] = value;
+    } else if (value === '' && (path === 'mode' || path === 'direction_entity' || path === 'holiday_entity')) {
+      delete newConfig[path];
     } else {
       newConfig[path] = value;
     }
+    this.config = newConfig;
+    this._config = newConfig;
 
     this.dispatchEvent(new CustomEvent('config-changed', {
       detail: { config: newConfig },
@@ -114,19 +120,124 @@ class VGNDepartureCardEditor extends HAControlBase {
     return Object.keys(this.hass.states).filter(id => id.startsWith('script.')).sort();
   }
 
+  _getInputSelectEntities() {
+    if (!this.hass) return [];
+    return Object.keys(this.hass.states)
+      .filter(id => id.startsWith('input_select.') || id.startsWith('select.'))
+      .sort();
+  }
+
+  _watchListChanged(listKey, idx, field, value) {
+    const src = this.config || this._config || {};
+    const list = [...(src[listKey] || [])];
+    list[idx] = { ...list[idx], [field]: value };
+    this._valueChanged(listKey, list);
+  }
+
+  _addWatchToList(listKey) {
+    const src = this.config || this._config || {};
+    const list = [...(src[listKey] || []), {
+      line: '',
+      direction: '',
+      stop_dhid: '',
+      helper: '',
+      alert_minutes: 10
+    }];
+    this._valueChanged(listKey, list);
+  }
+
+  _removeWatchFromList(listKey, idx) {
+    const src = this.config || this._config || {};
+    const list = (src[listKey] || []).filter((_, i) => i !== idx);
+    this._valueChanged(listKey, list);
+  }
+
   render() {
-    if (!this.config) return html``;
-    const watches = this.config.watches || [];
+    const cfg = this.config || this._config;
+    if (!cfg) return html``;
+    const watches = cfg.watches || [];
+    const outboundWatches = cfg.outbound_watches || [];
+    const returnWatches = cfg.return_watches || [];
+    const isHubMode = cfg.mode === 'hub';
     const inputNumbers = this._getInputNumberEntities();
     const inputBooleans = this._getInputBooleanEntities();
+    const inputSelects = this._getInputSelectEntities();
     const calendarEntities = this._getCalendarEntities();
     const inputTextEntities = this._getInputTextEntities();
     const scriptEntities = this._getScriptEntities();
 
     return html`
       ${this.renderStyle('vgn-departure-card-editor.css')}
+      ${this.renderConfigValidationWarning()}
 
       <div class="vgn-editor">
+        <!-- Studio Slate Mode & Hub Bindings -->
+        <div class="vgn-editor-section">
+          <div class="vgn-editor-section-title">
+            <ha-icon icon="mdi:view-dashboard-outline"></ha-icon>
+            Ansichtsmodus &amp; Studio Slate Hub
+          </div>
+
+          <div class="vgn-editor-row">
+            <ha-select
+              label="Darstellungsmodus"
+              .value="${cfg.mode || ''}"
+              .options=${[
+                { value: "", label: "Standard Karte" },
+                { value: "hub", label: "Studio Slate Bus Hub (Dual-Track Rail)" }
+              ]}
+              @selected="${e => {
+                const val = e.detail?.value ?? e.target?.value;
+                if (val !== undefined && val !== (cfg.mode || '')) {
+                  this._valueChanged('mode', val);
+                }
+              }}"
+              @closed="${e => e.stopPropagation()}"
+            ></ha-select>
+
+            <ha-switch
+              .checked="${cfg.flat === true}"
+              @change="${e => this._valueChanged('flat', e.target.checked)}"
+            >Flat Mode (Rahmenlos)</ha-switch>
+          </div>
+
+          ${isHubMode ? html`
+            <div class="vgn-editor-row">
+              <ha-select
+                label="Richtungs-Entität (direction_entity)"
+                .value="${cfg.direction_entity || ''}"
+                .options=${[
+                  { value: "", label: "— keine —" },
+                  ...inputSelects.map(id => ({ value: id, label: id }))
+                ]}
+                @selected="${e => {
+                  const val = e.detail?.value ?? e.target?.value;
+                  if (val !== undefined && val !== (cfg.direction_entity || '')) {
+                    this._valueChanged('direction_entity', val);
+                  }
+                }}"
+                @closed="${e => e.stopPropagation()}"
+              ></ha-select>
+
+              <ha-select
+                label="Urlaubsmodus-Schalter (holiday_entity)"
+                .value="${cfg.holiday_entity || ''}"
+                .options=${[
+                  { value: "", label: "— keiner —" },
+                  ...inputBooleans.map(id => ({ value: id, label: id }))
+                ]}
+                @selected="${e => {
+                  const val = e.detail?.value ?? e.target?.value;
+                  if (val !== undefined && val !== (cfg.holiday_entity || '')) {
+                    this._valueChanged('holiday_entity', val);
+                  }
+                }}"
+                @closed="${e => e.stopPropagation()}"
+              ></ha-select>
+            </div>
+          ` : ''}
+        </div>
+
         <!-- Calendar & Source Configuration -->
         <div class="vgn-editor-section">
           <div class="vgn-editor-section-title">
@@ -409,6 +520,46 @@ class VGNDepartureCardEditor extends HAControlBase {
           </button>
         </div>
 
+        ${isHubMode ? html`
+          <div class="vgn-editor-section">
+            <div class="vgn-editor-section-title">
+              <ha-icon icon="mdi:swap-horizontal"></ha-icon>
+              Hub-Linien (outbound_watches / return_watches)
+            </div>
+            ${[['outbound_watches', 'Hinfahrt (To Amberg)', outboundWatches], ['return_watches', 'Rückfahrt (Back Home)', returnWatches]].map(([listKey, listTitle, listItems]) => html`
+              <div style="margin-bottom: 10px;">
+                <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">${listTitle}</div>
+                ${listItems.map((w, idx) => html`
+                  <div class="vgn-watch-editor">
+                    <div class="vgn-watch-editor-header">
+                      <div class="vgn-watch-editor-title">${listTitle} #${idx + 1}</div>
+                      <ha-icon-button .label="Entfernen" @click="${() => this._removeWatchFromList(listKey, idx)}">
+                        <ha-icon icon="mdi:delete-outline"></ha-icon>
+                      </ha-icon-button>
+                    </div>
+                    <div class="vgn-editor-row">
+                      <ha-input
+                        label="Linie"
+                        .value="${w.line || ''}"
+                        @change="${e => this._watchListChanged(listKey, idx, 'line', e.target.value)}"
+                      ></ha-input>
+                      <ha-input
+                        label="Richtung"
+                        .value="${w.direction || ''}"
+                        @change="${e => this._watchListChanged(listKey, idx, 'direction', e.target.value)}"
+                      ></ha-input>
+                    </div>
+                  </div>
+                `)}
+                <button class="vgn-add-watch-btn" @click="${() => this._addWatchToList(listKey)}">
+                  <ha-icon icon="mdi:plus-circle-outline"></ha-icon>
+                  ${listTitle} hinzufügen
+                </button>
+              </div>
+            `)}
+          </div>
+        ` : ''}
+
         <!-- YAML hint for helpers -->
         <div class="vgn-editor-section vgn-yaml-hint">
           <div class="vgn-editor-section-title">
@@ -430,6 +581,13 @@ class VGNDepartureCardEditor extends HAControlBase {
     step: 1
     icon: mdi:bus-clock</pre>
           </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;">
+          <ha-button appearance="outlined" @click="${() => this._cleanConfig()}">
+            <ha-icon icon="mdi:broom" slot="icon"></ha-icon>
+            Clean
+          </ha-button>
         </div>
       </div>
     `;

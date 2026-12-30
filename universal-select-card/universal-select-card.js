@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
 
 /**
  * UniversalSelectCard
@@ -121,12 +121,10 @@ class UniversalSelectCard extends HAControlBase {
                  style="${isActive
                    ? `--opt-color: ${activeColor}; border-color: color-mix(in srgb, ${activeColor} 58%, transparent); color: color-mix(in srgb, ${activeColor} 35%, #ffffff); background-color: color-mix(in srgb, ${activeColor} 18%, #0f172a);`
                    : `--opt-color: var(--disabled-text-color, #64748b); color: #94a3b8; background-color: ${this.config.tiles ? '#0f172a' : 'transparent'};`}"
-                 @mousedown="${(e) => this._handleDown(e, option)}"
-                 @touchstart="${(e) => this._handleDown(e, option)}"
-                 @mouseup="${(e) => this._handleUp(e)}"
-                 @touchend="${(e) => this._handleUp(e)}"
-                 @touchcancel="${(e) => this._handleCancel(e)}"
-                 @mouseleave="${(e) => this._handleCancel(e)}"
+                 @pointerdown="${(e) => this._handleDown(e, option)}"
+                 @pointerup="${(e) => this._handleUp(e)}"
+                 @pointercancel="${(e) => this._handleCancel(e)}"
+                 @pointerleave="${(e) => this._handleCancel(e)}"
                  @click="${(e) => this._handleClick(e, option)}">
               <ha-icon
                 class="${animationClass}"
@@ -204,6 +202,7 @@ class UniversalSelectCard extends HAControlBase {
    */
   _handleDown(e, option) {
     if (this._isLocked()) return;
+    if (e && e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
     if (this._longPressTimer) {
       clearTimeout(this._longPressTimer);
       this._longPressTimer = null;

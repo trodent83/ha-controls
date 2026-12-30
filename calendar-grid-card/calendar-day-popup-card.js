@@ -1,12 +1,11 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager.js?v=0.4.36";
-import "../feature-renderer-card/feature-renderer-card.js?v=0.1.42";
 
 /**
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = "0.4.65";
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.66';
 
 /**
  * CalendarDayPopupCard
@@ -65,10 +64,19 @@ class CalendarDayPopupCard extends HAControlBase {
     this._checkAndFetch();
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    this._hasConnected = true;
+    if (!customElements.get("feature-renderer-card")) {
+      import("../feature-renderer-card/feature-renderer-card.js").catch(() => {});
+    }
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this._fetchTimer) {
       clearTimeout(this._fetchTimer);
+      this._fetchTimer = null;
     }
   }
 
@@ -126,6 +134,7 @@ class CalendarDayPopupCard extends HAControlBase {
 
   async _fetchEvents() {
     if (!this.hass || !this.config) return;
+    if (this._hasConnected && !this.isConnected) return;
 
     this._fetching = true;
     this.requestUpdate();
@@ -143,6 +152,7 @@ class CalendarDayPopupCard extends HAControlBase {
 
     try {
       let events = await dataManager.fetchEvents(entities, start, end);
+      if (this._hasConnected && !this.isConnected) return;
 
       const showFinished = this.config.show_finished_events !== false;
       if (!showFinished) {

@@ -5,7 +5,7 @@ import { evaluateExpression } from "../utilities/expression-evaluator.js?v=1.0.1
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.48';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.49';
 
 /**
  * MultiStateCard
@@ -162,8 +162,10 @@ class MultiStateCard extends HAControlBase {
   }
 
   _getWatchedEntities(config) {
-    const ents = new Set(super._getWatchedEntities(config) || []);
-    for (const entConf of (config?.entities || [])) {
+    const cfg = config !== undefined ? config : this.config;
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
+    const ents = new Set(super._getWatchedEntities(cfg) || []);
+    for (const entConf of (cfg?.entities || [])) {
       if (typeof entConf === 'string') {
         ents.add(entConf);
       } else if (entConf && typeof entConf === 'object') {
@@ -176,15 +178,7 @@ class MultiStateCard extends HAControlBase {
         }
       }
     }
-    try {
-      const serialized = JSON.stringify(config || {});
-      const rx = /hass\.states\[['"]([a-z0-9_]+\.[a-z0-9_]+)['"]\]/gi;
-      let match;
-      while ((match = rx.exec(serialized)) !== null) {
-        if (match[1]) ents.add(match[1]);
-      }
-    } catch (_) { /* ignore non-serializable config */ }
-    return Array.from(ents);
+    return this._cacheWatchedEntities(cfg, Array.from(ents));
   }
 
   _resolveTileRole(entConf, stateObj) {
@@ -321,7 +315,12 @@ class MultiStateCard extends HAControlBase {
           if (isDividerMode) {
             return html`<div class="multi-state-entity is-divider-entity">
               <div class="live-divider ${tileRole ? `d-${tileRole}` : ''} ${tileAnim}"
-                   @click="${() => this._runAction(entConf, 'tap', isDisabled)}">
+                   @pointerdown="${(e) => { if (!e || e.button === undefined || e.button === 0) this._startHold(entConf, isDisabled); }}"
+                   @pointerup="${() => this._cancelHold()}"
+                   @pointercancel="${() => this._cancelHold()}"
+                   @pointerleave="${() => this._cancelHold()}"
+                   @click="${() => this._handleTileClick(entConf, isDisabled)}"
+                   @contextmenu="${(e) => this._handleTileContextMenu(e, entConf, isDisabled)}">
                 <span class="live-divider-line"></span>
                 <span class="live-divider-pill">
                   <span class="status-dot"></span>
@@ -417,6 +416,7 @@ class MultiStateCard extends HAControlBase {
     if (!config.entities) {
       throw new Error("Please define entities");
     }
+    this._watchedEntities = null;
     this.config = {
       show_unavailable: false,
       dim_unavailable: true,

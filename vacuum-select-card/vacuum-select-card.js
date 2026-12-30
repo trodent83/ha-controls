@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.1';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.2';
 
 /**
  * VacuumSelectCard
@@ -63,6 +63,7 @@ class VacuumSelectCard extends HAControlBase {
    * @returns {import('lit-html').TemplateResult} The rendered template output
    */
   render() {
+    if (!this.hass || !this.config) return html``;
     const vacuum = this.hass.states[this.config.vacuum_entity];
     const output = this.hass.states[this.config.output_entity];
 

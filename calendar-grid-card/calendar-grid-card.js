@@ -6,7 +6,7 @@ import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.65';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.66';
 
 /**
  * CalendarGridCard
@@ -126,10 +126,16 @@ class CalendarGridCard extends HAControlBase {
   /**
    * LitElement lifecycle hook. Destroys debounced fetch timers to prevent memory leaks.
    */
+  connectedCallback() {
+    super.connectedCallback();
+    this._hasConnected = true;
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this._fetchTimer) {
       clearTimeout(this._fetchTimer);
+      this._fetchTimer = null;
     }
   }
 
@@ -325,6 +331,7 @@ class CalendarGridCard extends HAControlBase {
    */
   async _fetchEvents(start, end) {
     if (!this.hass || !this.config) return;
+    if (this._hasConnected && !this.isConnected) return;
 
     this._fetching = true;
     this.requestUpdate();
@@ -335,7 +342,9 @@ class CalendarGridCard extends HAControlBase {
     const entities = this.config.entities || [this.config.entity];
     const dataManager = new CalendarDataManager(this.hass);
     try {
-      this._events = await dataManager.fetchEvents(entities, start, end);
+      const events = await dataManager.fetchEvents(entities, start, end);
+      if (this._hasConnected && !this.isConnected) return;
+      this._events = events;
     } catch (e) {
       console.error("Error fetching calendar events", e);
     } finally {
@@ -539,6 +548,7 @@ class CalendarGridCard extends HAControlBase {
 
     return html`
       ${this.renderStyle('calendar-grid-card.css')}
+      ${this.renderStyle('calendar-grid-card-event.css')}
       <ha-card>
         <div class="header">
             <div class="month-title">${monthName}</div>

@@ -1,12 +1,13 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.33';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
 
 class FeatureSelector extends HAControlBase {
   get translationPath() { return "/local/ha-controls/feature-renderer-card/translations"; }
   get translationVersion() { return VERSION; }
   static get properties() {
     return {
+      ...super.properties,
       hass: { attribute: false },
       label: { type: String },
       tags: { type: Array }

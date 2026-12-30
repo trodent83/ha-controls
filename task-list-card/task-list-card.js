@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
 
 import { Task } from "../utilities/task/task-dto-task.js?v=1.0.22";
 import { Day } from "../utilities/task/task-dto-day.js?v=1.0.22";
@@ -200,10 +200,16 @@ class TaskListCard extends HAControlBase {
   /**
    * LitElement lifecycle hook. Destroys debounced fetch timers to prevent memory leaks.
    */
+  connectedCallback() {
+    super.connectedCallback();
+    this._hasConnected = true;
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this._debounceTimer) {
       clearTimeout(this._debounceTimer);
+      this._debounceTimer = null;
     }
   }
 
@@ -253,6 +259,7 @@ class TaskListCard extends HAControlBase {
    */
   async _fetchItems() {
     if (!this.hass) return;
+    if (this._hasConnected && !this.isConnected) return;
 
     if (!this._processing) {
       this._processing = 'loading';
@@ -264,6 +271,7 @@ class TaskListCard extends HAControlBase {
       const entities = this.config.entities || (this.config.entity ? [this.config.entity] : []);
       const dataManager = new TaskDataManager(this.hass);
       let allItems = await dataManager.fetchTasks(entities);
+      if (this._hasConnected && !this.isConnected) return;
 
       if (maxDays !== null) {
         const cutoff = new Date();

@@ -1,6 +1,22 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.27';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.28';
+
+const _rootStyleCache = new WeakMap();
+
+function setRootStyleProperty(prop, val) {
+  const rootStyle = typeof document !== "undefined" ? document.documentElement?.style : null;
+  if (!rootStyle || typeof rootStyle.setProperty !== "function") return;
+  let cache = _rootStyleCache.get(rootStyle);
+  if (!cache) {
+    cache = new Map();
+    _rootStyleCache.set(rootStyle, cache);
+  }
+  const strVal = String(val);
+  if (cache.get(prop) === strVal) return;
+  cache.set(prop, strVal);
+  rootStyle.setProperty(prop, strVal);
+}
 
 /**
  * Evaluates standard Home Assistant Lovelace `visibility:` condition arrays against `hass`.
@@ -85,11 +101,30 @@ export class FitGridLayout extends HAControlBase {
     return VERSION;
   }
 
+  _isCardVisible(card, index, hassObj = this.hass) {
+    if (!card || card.hidden === true) return false;
+    const cardCfg = card.config || card._config || this.config?.cards?.[index];
+    if (cardCfg?.visibility && !evaluateLovelaceVisibility(cardCfg.visibility, hassObj)) {
+      return false;
+    }
+    return true;
+  }
+
+  _computeCardsVisibilityMask(hassObj = this.hass) {
+    if (!Array.isArray(this.cards) || this.cards.length === 0) return "";
+    return this.cards.map((card, idx) => (this._isCardVisible(card, idx, hassObj) ? "1" : "0")).join("");
+  }
+
   /**
-   * Selective update filter: propagate `hass` directly to child cards and active popup
-   * without re-rendering the entire grid container DOM on unrelated state ticks.
+   * Selective update filter: propagate `hass` directly to visible child cards and active popup
+   * without re-rendering the entire grid container DOM on unrelated state ticks,
+   * while re-rendering and marking layout dirty when card visibility changes.
    */
   shouldUpdate(changedProperties) {
+    if (changedProperties.has("cards") || changedProperties.has("config")) {
+      this._lastCardsVisibleMask = null;
+    }
+
     const keys = Array.from(changedProperties.keys());
     const hasNonHass = keys.some((k) => k !== "hass");
     if (hasNonHass) {
@@ -98,14 +133,31 @@ export class FitGridLayout extends HAControlBase {
 
     if (changedProperties.has("hass") && this.hass) {
       const oldHass = changedProperties.get("hass");
+      let mask = "";
       if (Array.isArray(this.cards)) {
-        this.cards.forEach((card) => {
-          if (card) card.hass = this.hass;
-        });
+        mask = this.cards.map((card, idx) => {
+          const visible = this._isCardVisible(card, idx, this.hass);
+          if (visible && card) {
+            card.hass = this.hass;
+          }
+          return visible ? "1" : "0";
+        }).join("");
       }
       if (this._popupEl) {
         this._popupEl.hass = this.hass;
       }
+
+      const prevMask = this._lastCardsVisibleMask !== null
+        ? this._lastCardsVisibleMask
+        : (oldHass ? this._computeCardsVisibilityMask(oldHass) : mask);
+      this._lastCardsVisibleMask = mask;
+
+      if (mask !== prevMask) {
+        this._contentDirty = true;
+        this._visibilityChanged = true;
+        return true;
+      }
+
       if (!oldHass || oldHass.language !== this.hass.language) {
         return true;
       }
@@ -131,6 +183,9 @@ export class FitGridLayout extends HAControlBase {
     this._activePopup = false;
     this._popupEl = null;
     this._popupHeading = "";
+    this._popupStack = [];
+    this._lastCardsVisibleMask = null;
+    this._visibilityChanged = false;
     this._resizeObserver = null;
     this._mutationObserver = null;
     this._lastWidth = null;
@@ -152,7 +207,7 @@ export class FitGridLayout extends HAControlBase {
       this._calculateScaleDebounced();
     };
     this._onShowPopup = (e) => this._handleShowPopup(e);
-    this._onClosePopup = () => this._handleClosePopup();
+    this._onClosePopup = (e) => this._handleClosePopup(e);
     this._onLLCustom = (e) => this._handleLLCustom(e);
 
     // Document visibility change listener to clear cached dimensions and recalculate on wakeup
@@ -306,13 +361,17 @@ export class FitGridLayout extends HAControlBase {
       }
 
       if (this.cards && Array.isArray(this.cards)) {
-        this.cards.forEach((card) => {
-          if (card) card.hass = this.hass;
+        this.cards.forEach((card, idx) => {
+          if (card && this._isCardVisible(card, idx, this.hass)) {
+            card.hass = this.hass;
+          }
         });
+        this._lastCardsVisibleMask = this._computeCardsVisibilityMask(this.hass);
       }
     }
 
-    if (hasCardsOrConfig) {
+    if (hasCardsOrConfig || this._visibilityChanged) {
+      this._visibilityChanged = false;
       this._invalidateScaleCache();
       this._observeElements();
       this._setupMutationObserver();
@@ -485,6 +544,9 @@ export class FitGridLayout extends HAControlBase {
       }
 
       el.hass = this.hass;
+      if (this._activePopup && this._popupEl) {
+        this._popupStack.push({ el: this._popupEl, heading: this._popupHeading });
+      }
       this._popupEl = el;
       this._popupHeading = heading;
       this._activePopup = true;
@@ -494,7 +556,20 @@ export class FitGridLayout extends HAControlBase {
     }
   }
 
-  _handleClosePopup() {
+  _handleClosePopup(ev) {
+    const closeAll = Boolean(ev?.detail?.closeAll || ev?.closeAll);
+    if (!closeAll && Array.isArray(this._popupStack) && this._popupStack.length > 0) {
+      const prev = this._popupStack.pop();
+      if (prev.el && this.hass) {
+        prev.el.hass = this.hass;
+      }
+      this._popupEl = prev.el;
+      this._popupHeading = prev.heading || "";
+      this._activePopup = true;
+      this.requestUpdate();
+      return;
+    }
+    this._popupStack = [];
     this._activePopup = false;
     this._popupEl = null;
     this._popupHeading = "";
@@ -543,7 +618,7 @@ export class FitGridLayout extends HAControlBase {
       this._lastScale = 1;
       this._contentDirty = false;
       this.style.setProperty('--fit-layout-scale', '1');
-      document.documentElement.style.setProperty('--fit-layout-scale', '1');
+      setRootStyleProperty('--fit-layout-scale', '1');
       return;
     }
     if (!isNarrowPortrait && container.classList) {
@@ -566,8 +641,8 @@ export class FitGridLayout extends HAControlBase {
     if (!viewportUnchanged) {
       this.style.setProperty('--fit-available-width', `${availableWidth}px`);
       this.style.setProperty('--fit-available-height', `${availableHeight}px`);
-      document.documentElement.style.setProperty('--fit-available-width', `${availableWidth}px`);
-      document.documentElement.style.setProperty('--fit-available-height', `${availableHeight}px`);
+      setRootStyleProperty('--fit-available-width', `${availableWidth}px`);
+      setRootStyleProperty('--fit-available-height', `${availableHeight}px`);
     }
 
     // Save previous applied transform styles so cache-hit exit can restore without churn
@@ -662,7 +737,7 @@ export class FitGridLayout extends HAControlBase {
       this._lastScale = 1;
       this._contentDirty = false;
       this.style.setProperty('--fit-layout-scale', '1');
-      document.documentElement.style.setProperty('--fit-layout-scale', '1');
+      setRootStyleProperty('--fit-layout-scale', '1');
       return;
     } else if (isNarrowPortrait && container.classList) {
       container.classList.remove("is-mobile-stack");
@@ -722,7 +797,7 @@ export class FitGridLayout extends HAControlBase {
 
     if (scaleChanged || !viewportUnchanged) {
       this.style.setProperty('--fit-layout-scale', `${roundedScale}`);
-      document.documentElement.style.setProperty('--fit-layout-scale', `${roundedScale}`);
+      setRootStyleProperty('--fit-layout-scale', `${roundedScale}`);
 
       const popupMaxWidth = `${Math.min(920, availableWidth * 0.92 / roundedScale)}px`;
       const popupMaxHeight = `${Math.min(800, availableHeight * 0.92 / roundedScale)}px`;
@@ -734,10 +809,10 @@ export class FitGridLayout extends HAControlBase {
       this.style.setProperty('--fit-popup-overlay-width', overlayWidth);
       this.style.setProperty('--fit-popup-overlay-height', overlayHeight);
 
-      document.documentElement.style.setProperty('--fit-popup-max-width', popupMaxWidth);
-      document.documentElement.style.setProperty('--fit-popup-max-height', popupMaxHeight);
-      document.documentElement.style.setProperty('--fit-popup-overlay-width', overlayWidth);
-      document.documentElement.style.setProperty('--fit-popup-overlay-height', overlayHeight);
+      setRootStyleProperty('--fit-popup-max-width', popupMaxWidth);
+      setRootStyleProperty('--fit-popup-max-height', popupMaxHeight);
+      setRootStyleProperty('--fit-popup-overlay-width', overlayWidth);
+      setRootStyleProperty('--fit-popup-overlay-height', overlayHeight);
     }
   }
 
@@ -886,7 +961,7 @@ export class FitGridLayout extends HAControlBase {
       </div>
 
       ${this._activePopup && this._popupEl ? html`
-        <div class="popup-scrim" @click="${this._handleClosePopup}"></div>
+        <div class="popup-scrim" @click="${() => this._handleClosePopup({ detail: { closeAll: true } })}"></div>
         <div class="popup-window-container">
           <div class="popup-card-wrapper">
             ${this._popupHeading ? html`
@@ -897,7 +972,7 @@ export class FitGridLayout extends HAControlBase {
             <div class="popup-body">
               ${this._popupEl}
             </div>
-            <button class="popup-close-btn" @click="${this._handleClosePopup}">×</button>
+            <button class="popup-close-btn" @click="${(e) => this._handleClosePopup(e)}">×</button>
           </div>
         </div>
       ` : html``}
@@ -942,6 +1017,35 @@ export class FitStackCard extends HAControlBase {
     return true;
   }
 
+  shouldUpdate(changedProps) {
+    const hasNonHass = Array.from(changedProps.keys()).some((k) => k !== "hass");
+    let mask = this._lastVisibleMask;
+
+    if (Array.isArray(this._cards) && this.hass) {
+      mask = this._cards.map((it) => {
+        const visible = this._isItemVisible(it);
+        if (visible && it?.el && changedProps.has("hass")) {
+          it.el.hass = this.hass;
+        }
+        return visible ? "1" : "0";
+      }).join("");
+    }
+
+    if (hasNonHass || !this.hasUpdated) {
+      return true;
+    }
+
+    if (changedProps.has("hass")) {
+      const oldHass = changedProps.get("hass");
+      if (!oldHass || !this.hass || oldHass.language !== this.hass.language) {
+        return true;
+      }
+      return mask !== this._lastVisibleMask;
+    }
+
+    return true;
+  }
+
   async setConfig(config) {
     if (!config || !Array.isArray(config.cards)) {
       throw new Error("fit-stack-card requires a 'cards' array");
@@ -962,8 +1066,11 @@ export class FitStackCard extends HAControlBase {
         el = document.createElement(tag);
         if (typeof el.setConfig === "function") el.setConfig(c);
       }
-      if (this.hass) el.hass = this.hass;
-      return { el, cfg: c };
+      const item = { el, cfg: c };
+      if (this.hass && this._isItemVisible(item)) {
+        el.hass = this.hass;
+      }
+      return item;
     });
   }
 
@@ -972,7 +1079,7 @@ export class FitStackCard extends HAControlBase {
     if (Array.isArray(this._cards)) {
       if (changedProps.has("hass") || changedProps.has("_cards")) {
         for (const item of this._cards) {
-          if (item?.el && item.el.hass !== this.hass) {
+          if (item?.el && this._isItemVisible(item) && item.el.hass !== this.hass) {
             item.el.hass = this.hass;
           }
         }

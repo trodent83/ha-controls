@@ -1,6 +1,10 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.5';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.7';
+
+const TIMELINE_HISTORY_CACHE = new WeakMap();
+const TIMELINE_CACHE_TTL_MS = 45000;
+const TIMELINE_MIN_THROTTLE_MS = 20000;
 
 /**
  * Pure single-path SVG icon definitions (24x24 viewBox, stroke-only) so room icons render
@@ -285,41 +289,7 @@ const CLIMATE_ZONE_LIMITS = {
       scale: [4, 30],
       step: 0.5,
       decimals: 1,
-      unit: "°C",
-      auto: [
-        {
-          entity: "input_number.washroom_auto_heat_on_temp",
-          label: "Auto-Heat Start (<)",
-          sub: "Starts radiator below",
-          default: 10.0,
-          min: 4,
-          max: 22,
-          step: 0.5,
-          decimals: 1,
-          unit: "°C",
-          tone: "amber",
-          icon: "mdi:radiator",
-          pairEntity: "input_number.washroom_auto_heat_off_temp",
-          pairDefault: 18.0,
-          rel: "lt"
-        },
-        {
-          entity: "input_number.washroom_auto_heat_off_temp",
-          label: "Auto-Heat Stop (>)",
-          sub: "Stops radiator above",
-          default: 18.0,
-          min: 10,
-          max: 26,
-          step: 0.5,
-          decimals: 1,
-          unit: "°C",
-          tone: "ok",
-          icon: "mdi:radiator-off",
-          pairEntity: "input_number.washroom_auto_heat_on_temp",
-          pairDefault: 10.0,
-          rel: "gt"
-        }
-      ]
+      unit: "°C"
     },
     hum: {
       helpers: [
@@ -334,41 +304,7 @@ const CLIMATE_ZONE_LIMITS = {
       scale: [15, 85],
       step: 1,
       decimals: 0,
-      unit: "%",
-      auto: [
-        {
-          entity: "input_number.washroom_auto_dehum_on_hum",
-          label: "Auto-Dehum Start (>)",
-          sub: "Starts dehumidifier above",
-          default: 60,
-          min: 40,
-          max: 85,
-          step: 1,
-          decimals: 0,
-          unit: "%",
-          tone: "sky",
-          icon: "mdi:air-humidifier",
-          pairEntity: "input_number.washroom_auto_dehum_off_hum",
-          pairDefault: 45,
-          rel: "gt"
-        },
-        {
-          entity: "input_number.washroom_auto_dehum_off_hum",
-          label: "Auto-Dehum Stop (<)",
-          sub: "Stops dehumidifier below",
-          default: 45,
-          min: 30,
-          max: 75,
-          step: 1,
-          decimals: 0,
-          unit: "%",
-          tone: "ok",
-          icon: "mdi:air-humidifier-off",
-          pairEntity: "input_number.washroom_auto_dehum_on_hum",
-          pairDefault: 60,
-          rel: "lt"
-        }
-      ]
+      unit: "%"
     }
   }
 };
@@ -437,6 +373,11 @@ class FloorplanSvgCard extends HAControlBase {
 
   get translationPath() {
     return "/local/ha-controls/floorplan-svg-card/translations";
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._hasConnected = true;
   }
 
   disconnectedCallback() {
@@ -525,6 +466,11 @@ class FloorplanSvgCard extends HAControlBase {
     if (typeof this.toggleAttribute === "function") {
       this.toggleAttribute("safety-hub", isSafetyHub);
     }
+    this._clearUnlatchConfirm();
+    this._xsenseModalOpen = false;
+    this._xsenseFilter = "all";
+    this._climateModalZone = "";
+    this._tabletQuietModalOpen = false;
     this._floor = this.config.floor;
     this._tabletQuietFloor = this.config.floor;
     this._layer = this.config.default_layer || "all";
@@ -546,8 +492,25 @@ class FloorplanSvgCard extends HAControlBase {
     };
   }
 
+  _getTabletQuietEntities(flKey) {
+    const normKey = String(flKey || this.config?.floor || "EG").toUpperCase();
+    const flLow = normKey.toLowerCase();
+    const isCfgFloor = normKey === String(this.config?.floor || "EG").toUpperCase();
+    return {
+      modeEnt: (isCfgFloor && this.config?.audio_mode_entity) || `input_select.${flLow}_tablet_audio_mode`,
+      activeEnt: (isCfgFloor && this.config?.tablet_quiet_entity) || `binary_sensor.${flLow}_tablet_quiet_active`,
+      customEnt: (isCfgFloor && this.config?.custom_quiet_entity) || `input_boolean.${flLow}_tablet_custom_quiet`,
+      tabStartEnt: (isCfgFloor && this.config?.tablet_start_entity) || `input_datetime.${flLow}_tablet_quiet_start`,
+      tabEndEnt: (isCfgFloor && this.config?.tablet_end_entity) || `input_datetime.${flLow}_tablet_quiet_end`
+    };
+  }
+
   _getWatchedEntities(config) {
-    const ents = new Set(super._getWatchedEntities(config) || []);
+    const cfg = config || this.config;
+    if (!cfg) return [];
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
+    const isSelfCfg = cfg === this.config;
+    const ents = new Set(super._getWatchedEntities(cfg) || []);
     const addWithHealth = (eid) => {
       if (!eid) return;
       ents.add(eid);
@@ -559,9 +522,9 @@ class FloorplanSvgCard extends HAControlBase {
         ents.add(h.eol);
       }
     };
-    const floorsToWatch = this.config?.show_floor_switcher
+    const floorsToWatch = cfg?.show_floor_switcher
       ? Object.values(FLOOR_PLANS)
-      : [FLOOR_PLANS[this._floor || config?.floor || "EG"] || FLOOR_PLANS.EG];
+      : [FLOOR_PLANS[(isSelfCfg ? this._floor : null) || cfg?.floor || "EG"] || FLOOR_PLANS.EG];
     for (const fp of floorsToWatch) {
       for (const m of fp.markers) {
         if (m.entity) addWithHealth(m.entity);
@@ -569,16 +532,16 @@ class FloorplanSvgCard extends HAControlBase {
         if (m.humEntity) ents.add(m.humEntity);
       }
     }
-    if ((this.config?.mode === "safety" || this.config?.mode === "safety_hub") && this.config?.safety_entity) {
-      ents.add(this.config.safety_entity);
+    if ((cfg?.mode === "safety" || cfg?.mode === "safety_hub") && cfg?.safety_entity) {
+      ents.add(cfg.safety_entity);
     }
-    if (this.config?.mode === "safety_hub") {
+    if (cfg?.mode === "safety_hub") {
       for (const dev of XSENSE_DEVICES) addWithHealth(dev.entity);
       [
-        this.config.sbs50_socket_entity || "switch.wi_fi_power_strip_socket_5",
+        cfg.sbs50_socket_entity || "switch.wi_fi_power_strip_socket_5",
         "input_datetime.xsense_sbs50_last_power_cycle",
-        this.config.audio_mode_entity,
-        this.config.quiet_entity,
+        cfg.audio_mode_entity,
+        cfg.quiet_entity,
         "sensor.main_door_battery",
         "sensor.washroom_side_door_sensor_battery",
         "sensor.office_hp_color_laser_mfp_179fnw_status",
@@ -597,19 +560,19 @@ class FloorplanSvgCard extends HAControlBase {
         "binary_sensor.washer_damp_warning"
       ].forEach(e => { if (e) ents.add(e); });
     }
-    if (this.config?.mode === "door_camera") {
+    if (cfg?.mode === "door_camera") {
       [
-        this.config.door_entity || "sensor.main_door_combined_state",
-        this.config.door_battery_entity || "sensor.main_door_battery",
-        this.config.camera_entity || "camera.main_entrance",
-        this.config.talk_entity
+        cfg.door_entity || "sensor.main_door_combined_state",
+        cfg.door_battery_entity || "sensor.main_door_battery",
+        cfg.camera_entity || "camera.main_entrance",
+        cfg.talk_entity
       ].forEach(e => { if (e) ents.add(e); });
     }
-    if (this.config?.mode === "kiosk_control") {
-      const kp = this.config.kiosk_prefix || "tab_20_wifi";
-      const flLow = String(this.config.floor || "EG").toLowerCase();
+    if (cfg?.mode === "kiosk_control") {
+      const kp = cfg.kiosk_prefix || "tab_20_wifi";
+      const flLow = String(cfg.floor || "EG").toLowerCase();
       [
-        this.config.charger_entity || `switch.${flLow}_tablet_power`,
+        cfg.charger_entity || `switch.${flLow}_tablet_power`,
         `sensor.${kp}_battery`,
         `sensor.${kp}_battery_temperature_2`,
         `binary_sensor.${kp}_plugged_in`,
@@ -636,13 +599,41 @@ class FloorplanSvgCard extends HAControlBase {
         "binary_sensor.quiet_time_active"
       ].forEach(e => ents.add(e));
     }
-    if (this.config?.mode === "tablet_quiet" || this.config?.mode === "safety_hub" || this.config?.mode === "safety") {
+    if (cfg?.mode === "drying_limits") {
       [
-        "input_boolean.quiet_time_enabled",
-        "binary_sensor.quiet_time_active",
-        "input_datetime.quiet_time_start",
-        "input_datetime.quiet_time_end"
+        "sensor.sonoff_snzb_02d_temperature",
+        "sensor.sonoff_snzb_02d_humidity",
+        "binary_sensor.washroom_side_door_sensor",
+        "input_select.washroom_control",
+        "climate.kesser_oil_radiator",
+        "switch.dehumidifier_power_control",
+        "timer.kesser_oil_radiator_timer",
+        "input_boolean.dehumidifier_tank_full",
+        "input_number.dehumidifier_run_time",
+        "input_number.dehumidifier_cleaning_threshold",
+        "input_boolean.washroom_auto_dehum_enabled",
+        "input_boolean.washroom_auto_heat_enabled",
+        "input_number.washroom_auto_dehum_on_hum",
+        "input_number.washroom_auto_dehum_off_hum",
+        "input_number.washroom_auto_heat_on_temp",
+        "input_number.washroom_auto_heat_off_temp",
+        "input_number.washroom_freeze_alert_temp",
+        "input_number.washroom_max_run_hours",
+        "script.dehumidifier_mark_emptied"
       ].forEach(e => ents.add(e));
+    }
+    if (cfg?.mode === "tablet_quiet" || cfg?.mode === "safety_hub" || cfg?.mode === "safety") {
+      [
+        cfg.house_enabled_entity || "input_boolean.quiet_time_enabled",
+        cfg.house_active_entity || "binary_sensor.quiet_time_active",
+        cfg.house_start_entity || "input_datetime.quiet_time_start",
+        cfg.house_end_entity || "input_datetime.quiet_time_end",
+        cfg.audio_mode_entity,
+        cfg.tablet_quiet_entity,
+        cfg.custom_quiet_entity,
+        cfg.tablet_start_entity,
+        cfg.tablet_end_entity
+      ].forEach(e => { if (e) ents.add(e); });
       for (const fl of ["eg", "og1", "og2", "ug"]) {
         ents.add(`input_select.${fl}_tablet_audio_mode`);
         ents.add(`binary_sensor.${fl}_tablet_quiet_active`);
@@ -661,22 +652,22 @@ class FloorplanSvgCard extends HAControlBase {
       (z.temp.auto || []).forEach(a => ents.add(a.entity));
       (z.hum.auto || []).forEach(a => ents.add(a.entity));
     };
-    if (this.config?.mode === "climate_limits") {
-      addZoneWatched(this._resolveClimateZoneKey(this.config.climate_zone, this.config.floor));
-    } else if (this.config?.mode === "safety" || this.config?.mode === "safety_hub" || this.config?.mode === "climate") {
+    if (cfg?.mode === "climate_limits") {
+      addZoneWatched(this._resolveClimateZoneKey(cfg.climate_zone, cfg.floor));
+    } else if (cfg?.mode === "safety" || cfg?.mode === "safety_hub" || cfg?.mode === "climate") {
       Object.keys(CLIMATE_ZONE_LIMITS).forEach(addZoneWatched);
     }
-    ents.add(this.config?.weather_entity || "weather.forecast_home");
-    if (this.config?.vacuum_entity) ents.add(this.config.vacuum_entity);
-    if (this.config?.battery_entity) ents.add(this.config.battery_entity);
-    if (this.config?.output_entity) ents.add(this.config.output_entity);
-    if (this.config?.currently_cleaning_entity) ents.add(this.config.currently_cleaning_entity);
-    if (this.config?.readonly_entity) ents.add(this.config.readonly_entity);
-    if (this.config?.climate_entities && typeof this.config.climate_entities === "object") {
-      Object.values(this.config.climate_entities).forEach(e => { if (typeof e === "string" && e) ents.add(e); });
+    ents.add(cfg?.weather_entity || "weather.forecast_home");
+    if (cfg?.vacuum_entity) ents.add(cfg.vacuum_entity);
+    if (cfg?.battery_entity) ents.add(cfg.battery_entity);
+    if (cfg?.output_entity) ents.add(cfg.output_entity);
+    if (cfg?.currently_cleaning_entity) ents.add(cfg.currently_cleaning_entity);
+    if (cfg?.readonly_entity) ents.add(cfg.readonly_entity);
+    if (cfg?.climate_entities && typeof cfg.climate_entities === "object") {
+      Object.values(cfg.climate_entities).forEach(e => { if (typeof e === "string" && e) ents.add(e); });
     }
-    if (this.config?.marker_entities && typeof this.config.marker_entities === "object") {
-      Object.values(this.config.marker_entities).forEach(e => {
+    if (cfg?.marker_entities && typeof cfg.marker_entities === "object") {
+      Object.values(cfg.marker_entities).forEach(e => {
         if (typeof e === "string" && e) addWithHealth(e);
         else if (e && typeof e === "object") {
           if (e.temp) ents.add(e.temp);
@@ -685,7 +676,7 @@ class FloorplanSvgCard extends HAControlBase {
         }
       });
     }
-    return Array.from(ents);
+    return this._cacheWatchedEntities(cfg, Array.from(ents));
   }
 
   _isRaining() {
@@ -1160,8 +1151,30 @@ class FloorplanSvgCard extends HAControlBase {
     }
   }
 
+  _appendLiveTimelineStates(seriesMap, trackedIds, states) {
+    if (!seriesMap || typeof seriesMap !== "object") return seriesMap;
+    let mutated = false;
+    const nextMap = { ...seriesMap };
+    for (const id of trackedIds) {
+      const st = states[id];
+      if (!st || ["unavailable", "unknown"].includes(st.state)) continue;
+      const curSeries = Array.isArray(nextMap[id]) ? nextMap[id] : [];
+      const lastPt = curSeries.length > 0 ? curSeries[curSeries.length - 1] : null;
+      const liveTs = st.last_changed || st.last_updated || new Date().toISOString();
+      if (!lastPt || lastPt.state !== st.state) {
+        nextMap[id] = [
+          ...curSeries,
+          { entity_id: id, state: st.state, last_changed: liveTs }
+        ];
+        mutated = true;
+      }
+    }
+    return mutated ? nextMap : seriesMap;
+  }
+
   async _maybeFetchTimelineHistory() {
     if (!this.hass || typeof this.hass.callApi !== "function" || this._historyInFlight) return;
+    if (this._hasConnected && !this.isConnected) return;
     const states = this.hass.states || {};
     const trackedIds = [
       "sensor.front_load_washer_current_status",
@@ -1176,13 +1189,47 @@ class FloorplanSvgCard extends HAControlBase {
     ];
     const sig = trackedIds.map(id => `${id}:${states[id]?.state ?? ""}:${states[id]?.last_changed ?? ""}`).join("|");
     const nowMs = Date.now();
-    if (this._historySeries && sig === this._lastTimelineSig && (nowMs - this._historyFetchedAt) < 60000) {
+    const apiKey = this.hass.callApi;
+    let cacheEntry = TIMELINE_HISTORY_CACHE.get(apiKey);
+    if (!cacheEntry) {
+      cacheEntry = { series: null, fetchedAt: 0, inFlight: null };
+      TIMELINE_HISTORY_CACHE.set(apiKey, cacheEntry);
+    }
+
+    if (cacheEntry.series) {
+      if (sig !== this._lastTimelineSig) {
+        cacheEntry.series = this._appendLiveTimelineStates(cacheEntry.series, trackedIds, states);
+        this._lastTimelineSig = sig;
+      }
+      const cacheFresh = (nowMs - cacheEntry.fetchedAt) < TIMELINE_CACHE_TTL_MS;
+      const throttled = (nowMs - Math.max(this._historyFetchedAt, cacheEntry.fetchedAt)) < TIMELINE_MIN_THROTTLE_MS;
+      if (cacheFresh || throttled) {
+        if (this._historySeries !== cacheEntry.series) {
+          this._historySeries = cacheEntry.series;
+        }
+        this._historyFetchedAt = cacheEntry.fetchedAt;
+        return;
+      }
+    }
+
+    if (cacheEntry.inFlight) {
+      this._historyInFlight = true;
+      try {
+        const shared = await cacheEntry.inFlight;
+        if (shared && (!this._hasConnected || this.isConnected)) {
+          this._historyFetchedAt = cacheEntry.fetchedAt;
+          this._historySeries = shared;
+          this._lastTimelineSig = sig;
+        }
+      } finally {
+        this._historyInFlight = false;
+      }
       return;
     }
 
     this._historyInFlight = true;
     this._lastTimelineSig = sig;
-    try {
+    const fetchPromise = (async () => {
       const startIso = new Date(nowMs - 12 * 3600000).toISOString();
       const filterParam = encodeURIComponent(trackedIds.join(","));
       const resp = await this.hass.callApi(
@@ -1196,12 +1243,27 @@ class FloorplanSvgCard extends HAControlBase {
             byEntity[series[0].entity_id] = series;
           }
         }
-        this._historyFetchedAt = Date.now();
+        const merged = this._appendLiveTimelineStates(byEntity, trackedIds, states);
+        cacheEntry.fetchedAt = Date.now();
+        cacheEntry.series = merged;
+        return merged;
+      }
+      return null;
+    })();
+    cacheEntry.inFlight = fetchPromise;
+
+    try {
+      const byEntity = await fetchPromise;
+      if (byEntity && (!this._hasConnected || this.isConnected)) {
+        this._historyFetchedAt = cacheEntry.fetchedAt;
         this._historySeries = byEntity;
       }
     } catch {
       // Fall back gracefully to synchronous state/helper timestamps
     } finally {
+      if (cacheEntry.inFlight === fetchPromise) {
+        cacheEntry.inFlight = null;
+      }
       this._historyInFlight = false;
     }
   }
@@ -2329,47 +2391,6 @@ class FloorplanSvgCard extends HAControlBase {
             </div>
           `)}
         </div>
-
-        <!-- 4. Washroom Automatic Heating / Dehumidifier Start & Stop Triggers -->
-        ${Array.isArray(activeSpec.auto) && activeSpec.auto.length > 0 ? html`
-          <div class="cl-auto-section">
-            <div class="sh-xs sh-bold sh-muted" style="letter-spacing: 0.04em; text-transform: uppercase;">
-              Automatic Drying Climate Triggers (${focus === "hum" ? "Dehumidifier" : "Radiator"})
-            </div>
-            <div class="cl-stepper-grid">
-              ${activeSpec.auto.map(a => {
-                const rawA = parseFloat(states[a.entity]?.state);
-                const valA = Number.isFinite(rawA) ? rawA : a.default;
-                return html`
-                  <div class="cl-stepper-card ${a.tone}">
-                    <div class="sh-row-between">
-                      <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
-                        <ha-icon icon="${a.icon}" style="--mdc-icon-size: 14px;"></ha-icon>
-                        <span>${a.label}</span>
-                      </span>
-                      <span class="sh-xs sh-muted">${a.sub}</span>
-                    </div>
-                    <div class="cl-stepper-row">
-                      <button type="button"
-                              class="cl-step-btn"
-                              aria-label="Decrease ${a.label}"
-                              @click="${() => this._adjustAutoThreshold(a, -1)}">
-                        <ha-icon icon="mdi:minus"></ha-icon>
-                      </button>
-                      <span class="cl-step-val">${valA.toFixed(a.decimals)}${a.unit}</span>
-                      <button type="button"
-                              class="cl-step-btn"
-                              aria-label="Increase ${a.label}"
-                              @click="${() => this._adjustAutoThreshold(a, 1)}">
-                        <ha-icon icon="mdi:plus"></ha-icon>
-                      </button>
-                    </div>
-                  </div>
-                `;
-              })}
-            </div>
-          </div>
-        ` : ''}
       </div>
     `;
   }
@@ -2446,13 +2467,13 @@ class FloorplanSvgCard extends HAControlBase {
   _setTabletCustomQuiet(flLower, enableCustom) {
     if (!this.hass?.callService) return;
     const states = this.hass.states || {};
-    const customEnt = `input_boolean.${flLower}_tablet_custom_quiet`;
+    const { customEnt, tabStartEnt: sEnt, tabEndEnt: eEnt } = this._getTabletQuietEntities(flLower);
+    const hsEnt = this.config?.house_start_entity || "input_datetime.quiet_time_start";
+    const heEnt = this.config?.house_end_entity || "input_datetime.quiet_time_end";
     if (enableCustom) {
-      const sEnt = `input_datetime.${flLower}_tablet_quiet_start`;
-      const eEnt = `input_datetime.${flLower}_tablet_quiet_end`;
       if (states[sEnt]?.state === "00:00:00" && states[eEnt]?.state === "00:00:00") {
-        const hs = this._parseQuietHM(states["input_datetime.quiet_time_start"]?.state, "22:00");
-        const he = this._parseQuietHM(states["input_datetime.quiet_time_end"]?.state, "07:00");
+        const hs = this._parseQuietHM(states[hsEnt]?.state, "22:00");
+        const he = this._parseQuietHM(states[heEnt]?.state, "07:00");
         this.hass.callService("input_datetime", "set_datetime", { entity_id: sEnt, time: `${hs.text}:00` });
         this.hass.callService("input_datetime", "set_datetime", { entity_id: eEnt, time: `${he.text}:00` });
       }
@@ -2473,11 +2494,7 @@ class FloorplanSvgCard extends HAControlBase {
       UG: "UG Washroom Phone (Redmi 9)"
     };
 
-    const modeEnt = `input_select.${flLow}_tablet_audio_mode`;
-    const activeEnt = `binary_sensor.${flLow}_tablet_quiet_active`;
-    const customEnt = `input_boolean.${flLow}_tablet_custom_quiet`;
-    const tabStartEnt = `input_datetime.${flLow}_tablet_quiet_start`;
-    const tabEndEnt = `input_datetime.${flLow}_tablet_quiet_end`;
+    const { modeEnt, activeEnt, customEnt, tabStartEnt, tabEndEnt } = this._getTabletQuietEntities(flKey);
 
     const houseEnabledEnt = this.config.house_enabled_entity || "input_boolean.quiet_time_enabled";
     const houseActiveEnt = this.config.house_active_entity || "binary_sensor.quiet_time_active";
@@ -2719,10 +2736,10 @@ class FloorplanSvgCard extends HAControlBase {
           <!-- Compact 4-Floor Status & Switcher Strip -->
           <div class="tq-floors-strip">
             ${["EG", "OG1", "OG2", "UG"].map(f => {
-              const low = f.toLowerCase();
-              const fMode = states[`input_select.${low}_tablet_audio_mode`]?.state || "Auto";
-              const fQuiet = states[`binary_sensor.${low}_tablet_quiet_active`]?.state === "on";
-              const fCustom = states[`input_boolean.${low}_tablet_custom_quiet`]?.state === "on";
+              const fEnts = this._getTabletQuietEntities(f);
+              const fMode = states[fEnts.modeEnt]?.state || "Auto";
+              const fQuiet = states[fEnts.activeEnt]?.state === "on";
+              const fCustom = states[fEnts.customEnt]?.state === "on";
               const dotCls = fMode === "Muted" || fQuiet ? "purple" : fMode === "Silent" ? "amber" : "ok";
               return html`
                 <button type="button"
@@ -2788,10 +2805,12 @@ class FloorplanSvgCard extends HAControlBase {
 
   _stepKioskBrightness(entityId, deltaPct) {
     if (!this.hass?.callService || !entityId) return;
-    const raw = parseFloat(this.hass.states?.[entityId]?.state);
-    const curPct = Number.isFinite(raw) ? Math.round((raw / 255) * 100) : 70;
+    const stObj = this.hass.states?.[entityId];
+    const maxBri = parseFloat(stObj?.attributes?.max) || 255;
+    const raw = parseFloat(stObj?.state);
+    const curPct = Number.isFinite(raw) ? Math.round((raw / maxBri) * 100) : 70;
     const nextPct = Math.max(10, Math.min(100, Math.round((curPct + deltaPct) / 10) * 10));
-    const nextByte = Math.max(1, Math.min(255, Math.round((nextPct / 100) * 255)));
+    const nextByte = Math.max(1, Math.min(maxBri, Math.round((nextPct / 100) * maxBri)));
     this.hass.callService("number", "set_value", {
       entity_id: entityId,
       value: nextByte
@@ -2846,8 +2865,9 @@ class FloorplanSvgCard extends HAControlBase {
     const mediaVol = Number.isFinite(rawVol) ? Math.round(rawVol) : 100;
 
     const rawBright = parseFloat(states[brightEnt]?.state);
+    const maxBri = parseFloat(states[brightEnt]?.attributes?.max) || 255;
     const hasManualBright = Number.isFinite(rawBright);
-    const brightPct = hasManualBright ? Math.round((rawBright / 255) * 100) : null;
+    const brightPct = hasManualBright ? Math.round((rawBright / maxBri) * 100) : null;
 
     const rawIdleOff = parseFloat(states[idleOffEnt]?.state);
     const idleOffSec = Number.isFinite(rawIdleOff) ? Math.round(rawIdleOff) : 0;
@@ -2855,6 +2875,7 @@ class FloorplanSvgCard extends HAControlBase {
     const ramText = Number.isFinite(freeMb) && Number.isFinite(totMb) && totMb > 0
       ? `${(freeMb / 1024).toFixed(1)} / ${(totMb / 1024).toFixed(1)} GB free`
       : (Number.isFinite(freeMb) ? `${Math.round(freeMb)} MB free` : "RAM OK");
+    const kioskTitle = kp === "tab_20_wifi" ? `${flKey} Wall Kiosk · Tab 20 WiFi` : `${flKey} Wall Kiosk`;
 
     return html`
       ${this.renderStyle("floorplan-svg-card.css")}
@@ -2867,7 +2888,7 @@ class FloorplanSvgCard extends HAControlBase {
                 <ha-icon icon="${chargerOn ? 'mdi:battery-charging-high' : 'mdi:tablet-dashboard'}" style="--mdc-icon-size: 17px;"></ha-icon>
               </span>
               <div>
-                <div class="sh-bold sh-bright sh-sm">${flKey} Wall Kiosk · Tab 20 WiFi</div>
+                <div class="sh-bold sh-bright sh-sm">${kioskTitle}</div>
                 <div class="sh-xs sh-mono sh-muted">
                   ${Number.isFinite(batVal) ? `${Math.round(batVal)}%` : "—"}${Number.isFinite(batTemp) ? ` · ${Math.round(batTemp)}°C` : ""} · ${ramText}
                 </div>
@@ -3160,6 +3181,354 @@ class FloorplanSvgCard extends HAControlBase {
     `;
   }
 
+  _stepFloatHelper(entityId, fallbackVal, delta, minVal, maxVal, decimals = 1) {
+    if (!this.hass?.callService || !entityId) return;
+    const stObj = this.hass.states?.[entityId];
+    const cur = parseFloat(stObj?.state);
+    const base = Number.isFinite(cur) ? cur : fallbackVal;
+    const attrMin = parseFloat(stObj?.attributes?.min);
+    const attrMax = parseFloat(stObj?.attributes?.max);
+    const lo = Number.isFinite(attrMin) ? Math.max(attrMin, minVal) : minVal;
+    const hi = Number.isFinite(attrMax) ? Math.min(attrMax, maxVal) : maxVal;
+    const step = Math.abs(delta) || 0.5;
+    const clamped = Math.max(lo, Math.min(hi, base + delta));
+    const rounded = Math.round(clamped / step) * step;
+    const domain = entityId.startsWith("number.") ? "number" : "input_number";
+    this.hass.callService(domain, "set_value", {
+      entity_id: entityId,
+      value: Number(rounded.toFixed(decimals))
+    });
+  }
+
+  _resetDehumidifierTank() {
+    if (!this.hass?.callService) return;
+    if (this.hass.states?.["script.dehumidifier_mark_emptied"]) {
+      this.hass.callService("script", "turn_on", { entity_id: "script.dehumidifier_mark_emptied" });
+    } else {
+      this.hass.callService("input_boolean", "turn_off", { entity_id: "input_boolean.dehumidifier_tank_full" });
+      this.hass.callService("input_number", "set_value", { entity_id: "input_number.dehumidifier_run_time", value: 0 });
+    }
+  }
+
+  _renderDryingLimitsPopup() {
+    const states = this.hass?.states || {};
+    const readNum = (eid, fb) => {
+      const n = parseFloat(states[eid]?.state);
+      return Number.isFinite(n) ? n : fb;
+    };
+
+    const tempVal = parseFloat(states["sensor.sonoff_snzb_02d_temperature"]?.state);
+    const humVal = parseFloat(states["sensor.sonoff_snzb_02d_humidity"]?.state);
+    const doorOpen = states["binary_sensor.washroom_side_door_sensor"]?.state === "on";
+    const tankFull = states["input_boolean.dehumidifier_tank_full"]?.state === "on";
+    const activeMode = states["input_select.washroom_control"]?.state || "None";
+    const timerActive = states["timer.kesser_oil_radiator_timer"]?.state === "active";
+
+    const autoDehumOn = states["input_boolean.washroom_auto_dehum_enabled"]
+      ? states["input_boolean.washroom_auto_dehum_enabled"].state !== "off"
+      : true;
+    const autoHeatOn = states["input_boolean.washroom_auto_heat_enabled"]
+      ? states["input_boolean.washroom_auto_heat_enabled"].state !== "off"
+      : true;
+
+    const dehumStart = Math.round(readNum("input_number.washroom_auto_dehum_on_hum", 60));
+    const dehumStop = Math.round(readNum("input_number.washroom_auto_dehum_off_hum", 45));
+    const heatStart = readNum("input_number.washroom_auto_heat_on_temp", 10.0);
+    const heatStop = readNum("input_number.washroom_auto_heat_off_temp", 18.0);
+    const freezeTemp = readNum("input_number.washroom_freeze_alert_temp", 6.0);
+    const maxRunHrs = readNum("input_number.washroom_max_run_hours", 2.0);
+    const tankRunHrs = readNum("input_number.dehumidifier_run_time", 0.0);
+    const tankMaxHrs = Math.round(readNum("input_number.dehumidifier_cleaning_threshold", 6));
+
+    const dehumStartSpec = {
+      entity: "input_number.washroom_auto_dehum_on_hum",
+      default: 60, min: 40, max: 85, step: 1, decimals: 0,
+      pairEntity: "input_number.washroom_auto_dehum_off_hum", pairDefault: 45, rel: "gt"
+    };
+    const dehumStopSpec = {
+      entity: "input_number.washroom_auto_dehum_off_hum",
+      default: 45, min: 30, max: 75, step: 1, decimals: 0,
+      pairEntity: "input_number.washroom_auto_dehum_on_hum", pairDefault: 60, rel: "lt"
+    };
+    const heatStartSpec = {
+      entity: "input_number.washroom_auto_heat_on_temp",
+      default: 10.0, min: Math.max(4, freezeTemp), max: 22, step: 0.5, decimals: 1,
+      pairEntity: "input_number.washroom_auto_heat_off_temp", pairDefault: 18.0, rel: "lt"
+    };
+    const heatStopSpec = {
+      entity: "input_number.washroom_auto_heat_off_temp",
+      default: 18.0, min: 10, max: 26, step: 0.5, decimals: 1,
+      pairEntity: "input_number.washroom_auto_heat_on_temp", pairDefault: 10.0, rel: "gt"
+    };
+
+    const modeTone = doorOpen || tankFull
+      ? "pill-danger"
+      : activeMode === "Heating"
+        ? "pill-amber"
+        : activeMode === "Dehumidify"
+          ? "pill-sky"
+          : "pill-ok";
+    const modeLabel = doorOpen
+      ? "Side Door Open · Paused"
+      : tankFull
+        ? "Tank Full · Paused"
+        : activeMode === "None"
+          ? "Standby"
+          : activeMode;
+
+    return html`
+      ${this.renderStyle("floorplan-svg-card.css")}
+      <div class="kc-popup">
+        <!-- 1. Live Washroom & Drying Climate Status Bar -->
+        <section class="tq-section accent-teal" style="padding: 8px 11px;">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 8px;">
+            <div class="sh-row" style="gap: 8px;">
+              <span class="sh-medallion ${activeMode === 'Heating' ? 'm-amber' : activeMode === 'Dehumidify' ? 'm-sky' : ''}" style="width: 30px; height: 30px;">
+                <ha-icon icon="${activeMode === 'Heating' ? 'mdi:radiator' : activeMode === 'Dehumidify' ? 'mdi:air-humidifier' : 'mdi:tune-variant'}" style="--mdc-icon-size: 17px;"></ha-icon>
+              </span>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">UG Washroom · Drying Climate Automations</div>
+                <div class="sh-xs sh-mono sh-muted">
+                  Live: ${Number.isFinite(tempVal) ? `${tempVal.toFixed(1)}°C` : "—"} · ${Number.isFinite(humVal) ? `${Math.round(humVal)}% RH` : "—"} · Tank ${tankRunHrs.toFixed(1)} / ${tankMaxHrs} h
+                </div>
+              </div>
+            </div>
+
+            <div class="sh-row" style="gap: 6px;">
+              <span class="sh-pill ${modeTone}">${modeLabel}</span>
+              <button type="button"
+                      class="sh-btn"
+                      style="padding: 3px 8px; font-size: 10.5px;"
+                      title="Open native Kesser Oil Radiator thermostat info"
+                      @click="${() => {
+                        this.dispatchEvent(new CustomEvent('close-grid-popup', { bubbles: true, composed: true }));
+                        this._openMoreInfo('climate.kesser_oil_radiator');
+                      }}">
+                <ha-icon icon="mdi:radiator"></ha-icon>
+                <span>Device Info</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Automatic Dehumidification Trigger Limits -->
+        <section class="tq-section accent-sky">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <div class="sh-row" style="gap: 7px;">
+              <ha-icon icon="mdi:air-humidifier" style="--mdc-icon-size: 17px; color: #38bdf8;"></ha-icon>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">Automatic Dehumidifier</div>
+                <div class="sh-xs sh-muted">Starts above ${dehumStart}% when idle, door closed &amp; tank clear · stops below ${dehumStop}%</div>
+              </div>
+            </div>
+            <button type="button"
+                    class="sh-btn ${autoDehumOn ? 'kc-btn-sky' : ''}"
+                    @click="${() => this.hass?.callService?.('input_boolean', 'toggle', { entity_id: 'input_boolean.washroom_auto_dehum_enabled' })}">
+              <ha-icon icon="${autoDehumOn ? 'mdi:toggle-switch' : 'mdi:toggle-switch-off-outline'}"></ha-icon>
+              <span>Auto-Dehum: ${autoDehumOn ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+
+          <div class="cl-stepper-grid">
+            <div class="cl-stepper-card sky">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="mdi:water-plus-outline" style="--mdc-icon-size: 14px; color: #38bdf8;"></ha-icon>
+                  <span>Start Dehumidify Above</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">&gt; ${dehumStart}%</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(dehumStartSpec, -1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${dehumStart}%</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(dehumStartSpec, 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="cl-stepper-card ok">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="mdi:water-check-outline" style="--mdc-icon-size: 14px; color: #10b981;"></ha-icon>
+                  <span>Stop Dehumidify Below</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">&lt; ${dehumStop}%</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(dehumStopSpec, -1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${dehumStop}%</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(dehumStopSpec, 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Automatic Heating & Freeze Protection Limits -->
+        <section class="tq-section accent-teal">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <div class="sh-row" style="gap: 7px;">
+              <ha-icon icon="mdi:radiator" style="--mdc-icon-size: 17px; color: #f59e0b;"></ha-icon>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">Automatic Heating &amp; Freeze Protection</div>
+                <div class="sh-xs sh-muted">Starts below ${heatStart.toFixed(1)}°C · stops above ${heatStop.toFixed(1)}°C · voice alert below ${freezeTemp.toFixed(1)}°C</div>
+              </div>
+            </div>
+            <button type="button"
+                    class="sh-btn ${autoHeatOn ? 'kc-btn-amber' : ''}"
+                    @click="${() => this.hass?.callService?.('input_boolean', 'toggle', { entity_id: 'input_boolean.washroom_auto_heat_enabled' })}">
+              <ha-icon icon="${autoHeatOn ? 'mdi:toggle-switch' : 'mdi:toggle-switch-off-outline'}"></ha-icon>
+              <span>Auto-Heat: ${autoHeatOn ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+
+          <div class="kc-grid-3">
+            <div class="cl-stepper-card amber">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:thermometer-low" style="--mdc-icon-size: 14px; color: #f59e0b;"></ha-icon>
+                  <span>Start Below</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">&lt; ${heatStart.toFixed(1)}°</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(heatStartSpec, -1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${heatStart.toFixed(1)}°C</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(heatStartSpec, 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="cl-stepper-card ok">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:thermometer-check" style="--mdc-icon-size: 14px; color: #10b981;"></ha-icon>
+                  <span>Stop Above</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">&gt; ${heatStop.toFixed(1)}°</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(heatStopSpec, -1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${heatStop.toFixed(1)}°C</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._adjustAutoThreshold(heatStopSpec, 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="cl-stepper-card danger">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:snowflake-alert" style="--mdc-icon-size: 14px; color: #ef4444;"></ha-icon>
+                  <span>Freeze Alert</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">Voice warn</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepFloatHelper('input_number.washroom_freeze_alert_temp', 6.0, -0.5, 2, Math.min(12, heatStart), 1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${freezeTemp.toFixed(1)}°C</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepFloatHelper('input_number.washroom_freeze_alert_temp', 6.0, 0.5, 2, Math.min(12, heatStart), 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Safety Auto-Shutoff Run Timer & Dehumidifier Water Tank Limit -->
+        <section class="tq-section accent-purple">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 6px;">
+              <ha-icon icon="mdi:timer-cog-outline" style="--mdc-icon-size: 15px; color: #c084fc;"></ha-icon>
+              <span>Safety Auto-Shutoff &amp; Dehumidifier Water Tank Limit</span>
+            </span>
+            <div class="sh-row" style="gap: 6px;">
+              ${activeMode !== "None" ? html`
+                <button type="button"
+                        class="sh-btn"
+                        style="padding: 2px 8px; font-size: 10px;"
+                        @click="${() => this.hass?.callService?.('script', 'turn_on', { entity_id: 'script.radiator_start_or_extend' })}">
+                  <ha-icon icon="mdi:timer-plus-outline"></ha-icon>
+                  <span>+30m</span>
+                </button>
+                ${timerActive ? html`
+                  <button type="button"
+                          class="sh-btn"
+                          style="padding: 2px 8px; font-size: 10px;"
+                          @click="${() => this.hass?.callService?.('script', 'turn_on', { entity_id: 'script.radiator_cap_timer' })}">
+                    <ha-icon icon="mdi:timer-sand"></ha-icon>
+                    <span>Cap 30m</span>
+                  </button>
+                ` : ''}
+              ` : ''}
+              <button type="button"
+                      class="sh-btn ${tankFull ? 'kc-btn-amber' : ''}"
+                      style="padding: 2px 8px; font-size: 10px;"
+                      title="Reset accumulated dehumidifier tank runtime counter to 0.0 h"
+                      @click="${() => this._resetDehumidifierTank()}">
+                <ha-icon icon="mdi:cup-water"></ha-icon>
+                <span>Reset Tank (${tankRunHrs.toFixed(1)}h)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cl-stepper-grid">
+            <div class="cl-stepper-card purple">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="mdi:timer-outline" style="--mdc-icon-size: 14px; color: #c084fc;"></ha-icon>
+                  <span>Max Safety Run Timer</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">Auto-off buffer</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepFloatHelper('input_number.washroom_max_run_hours', 2.0, -0.5, 0.5, 8.0, 1)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${maxRunHrs.toFixed(1)} <small class="kc-unit">h</small></span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepFloatHelper('input_number.washroom_max_run_hours', 2.0, 0.5, 0.5, 8.0, 1)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="cl-stepper-card sky">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="mdi:cup-water" style="--mdc-icon-size: 14px; color: #38bdf8;"></ha-icon>
+                  <span>Tank Full Threshold</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">${tankRunHrs.toFixed(1)} / ${tankMaxHrs} h used</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber('input_number.dehumidifier_cleaning_threshold', 6, -1, 1, 24)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${tankMaxHrs} <small class="kc-unit">h</small></span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber('input_number.dehumidifier_cleaning_threshold', 6, 1, 1, 24)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
   _renderDoorCameraPopup() {
     const states = this.hass?.states || {};
     const doorId = this.config.door_entity || "sensor.main_door_combined_state";
@@ -3324,6 +3693,7 @@ class FloorplanSvgCard extends HAControlBase {
     if (this.config.mode === "climate_limits") return this._renderClimateLimitsPopup();
     if (this.config.mode === "tablet_quiet") return this._renderTabletQuietPopup();
     if (this.config.mode === "kiosk_control") return this._renderKioskControlPopup();
+    if (this.config.mode === "drying_limits") return this._renderDryingLimitsPopup();
     const fp = FLOOR_PLANS[this._floor] || FLOOR_PLANS.EG;
     const raining = this._isRaining();
     const mode = this.config.mode;

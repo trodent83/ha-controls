@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.65';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.66';
 
 /**
  * CalendarGridCardEvent
@@ -99,7 +99,6 @@ class CalendarGridCardEvent extends HAControlBase {
         const animationClass = (isActive && this.activeIconAnimation) ? this.activeIconAnimation : '';
 
         return html`
-            ${this.renderStyle('calendar-grid-card-event.css')}
             <div class="event-entry ${isPast ? 'past' : ''}" style="${style.join(';')}" @click=${this._handleClick}>
                 <div class="event-header">
                     <ha-icon class="event-icon ${animationClass}" icon="${icon}" style="${iconStyle}"></ha-icon>

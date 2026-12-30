@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.3.23';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.3.24';
 
 /**
  * VacuumMapCard
@@ -54,6 +54,50 @@ class VacuumMapCard extends HAControlBase {
     return document.createElement("vacuum-map-card-editor");
   }
 
+  disconnectedCallback() {
+    if (this._cleanupActiveDrag) {
+      this._cleanupActiveDrag();
+      this._cleanupActiveDrag = null;
+    }
+    super.disconnectedCallback();
+  }
+
+  _getWatchedEntities(config) {
+    const cfg = config || this.config;
+    if (!cfg) return [];
+    const states = this.hass?.states;
+    if (states && this._isWatchedCacheValid(cfg)) return this._watchedEntities;
+    const ents = new Set(super._getWatchedEntities(cfg) || []);
+    const vacuumId = cfg.vacuum_entity;
+    if (vacuumId && typeof vacuumId === "string") {
+      const parts = vacuumId.split(".");
+      if (parts.length > 1) {
+        const vacName = parts[1];
+        const prefix = `select.${vacName}_room_`;
+        if (states) {
+          for (const eid of Object.keys(states)) {
+            if (eid.startsWith(prefix) && eid.endsWith("_name")) {
+              ents.add(eid);
+            }
+          }
+          const vacState = states[vacuumId];
+          const curMap = vacState?.attributes?.selected_map;
+          const mapRooms = vacState?.attributes?.rooms?.[curMap] || [];
+          for (const r of mapRooms) {
+            if (r?.id !== undefined) ents.add(`${prefix}${r.id}_name`);
+          }
+        }
+        if (cfg.rooms && typeof cfg.rooms === "object") {
+          for (const id of Object.keys(cfg.rooms)) {
+            ents.add(`${prefix}${id}_name`);
+          }
+        }
+      }
+    }
+    const result = Array.from(ents);
+    return states ? this._cacheWatchedEntities(cfg, result) : result;
+  }
+
   _getRoomName(roomId, defaultName) {
     const vacuumId = this.config.vacuum_entity;
     if (vacuumId) {
@@ -70,6 +114,7 @@ class VacuumMapCard extends HAControlBase {
   }
 
   render() {
+    if (!this.hass || !this.config) return html``;
     const vacuum = this.hass.states[this.config.vacuum_entity];
     const output = this.hass.states[this.config.output_entity];
 
@@ -336,11 +381,24 @@ class VacuumMapCard extends HAControlBase {
       });
     };
 
-    const handleMouseUp = () => {
+    if (this._cleanupActiveDrag) {
+      this._cleanupActiveDrag();
+      this._cleanupActiveDrag = null;
+    }
+
+    const cleanupListeners = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('touchmove', handleMouseMove);
       window.removeEventListener('touchend', handleMouseUp);
+      window.removeEventListener('touchcancel', handleMouseUp);
+      if (this._cleanupActiveDrag === cleanupListeners) {
+        this._cleanupActiveDrag = null;
+      }
+    };
+
+    const handleMouseUp = () => {
+      cleanupListeners();
 
       const deltaXShift = finalX - startX;
       const deltaYShift = finalY - startY;
@@ -373,10 +431,12 @@ class VacuumMapCard extends HAControlBase {
       this.dispatchEvent(event);
     };
 
+    this._cleanupActiveDrag = cleanupListeners;
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('touchmove', handleMouseMove, { passive: true });
     window.addEventListener('touchend', handleMouseUp);
+    window.addEventListener('touchcancel', handleMouseUp);
   }
 
 
@@ -485,6 +545,7 @@ class VacuumMapCard extends HAControlBase {
     if (!config.output_entity) {
       throw new Error("You must configure output_entity");
     }
+    this._watchedEntities = null;
     this.config = {
       map_height: 350,
       show_toggle: true,

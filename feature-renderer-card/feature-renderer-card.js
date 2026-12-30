@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.33';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
 
 export class FeatureRendererCard extends HAControlBase {
   get translationPath() { return "/local/ha-controls/feature-renderer-card/translations"; }
@@ -8,6 +8,7 @@ export class FeatureRendererCard extends HAControlBase {
 
   static get properties() {
     return {
+      ...super.properties,
       hass: { attribute: false },
       config: { attribute: false },
       stateObj: { attribute: false },
@@ -24,9 +25,7 @@ export class FeatureRendererCard extends HAControlBase {
     element.hass = this.hass;
     element.config = this.config;
     element.stateObj = this.stateObj;
-    if (this.color) {
-        element.color = this.color;
-    }
+    element.color = this.color || "";
     if (this.event) {
         element.event = this.event;
     }

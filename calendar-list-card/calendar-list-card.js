@@ -6,7 +6,7 @@ import { CalendarDataManager } from "../utilities/calendar/calendar-data-manager
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.35';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.36';
 
 /**
  * CalendarListCard
@@ -133,10 +133,16 @@ class CalendarListCard extends HAControlBase {
   /**
    * LitElement lifecycle hook. Destroys debounced fetch timers to prevent memory leaks.
    */
+  connectedCallback() {
+    super.connectedCallback();
+    this._hasConnected = true;
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this._fetchTimer) {
       clearTimeout(this._fetchTimer);
+      this._fetchTimer = null;
     }
   }
 
@@ -251,6 +257,7 @@ class CalendarListCard extends HAControlBase {
    */
   async _fetchEvents() {
     if (!this.hass || !this.config) return;
+    if (this._hasConnected && !this.isConnected) return;
 
     this._fetching = true;
     this.requestUpdate();
@@ -268,6 +275,7 @@ class CalendarListCard extends HAControlBase {
 
     try {
       let events = await dataManager.fetchEvents(entities, start, end);
+      if (this._hasConnected && !this.isConnected) return;
 
       const showFinished = this.config.show_finished_events !== false;
       if (!showFinished) {

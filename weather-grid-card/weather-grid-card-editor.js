@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.5';
 
 /**
  * WeatherGridCardEditor
@@ -42,7 +42,10 @@ class WeatherGridCardEditor extends HAControlBase {
       "name",
       "mode",
       "max_days",
-      "warning_entity"
+      "warning_entity",
+      "flat",
+      "show_clock",
+      "floor_label"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -80,6 +83,9 @@ class WeatherGridCardEditor extends HAControlBase {
     addIfDiff("mode", 'grid');
     addIfDiff("max_days", 7);
     if (this._config.warning_entity !== undefined) cleaned.warning_entity = this._config.warning_entity;
+    if (this._config.flat !== undefined) cleaned.flat = this._config.flat;
+    if (this._config.show_clock !== undefined) cleaned.show_clock = this._config.show_clock;
+    if (this._config.floor_label !== undefined) cleaned.floor_label = this._config.floor_label;
 
     this._preserveStandardKeys(this._config, cleaned);
     this._config = cleaned;
@@ -109,16 +115,20 @@ class WeatherGridCardEditor extends HAControlBase {
           select: {
             options: [
               { value: "grid", label: "Full grid" },
-              { value: "summary", label: "Compact Summary" }
+              { value: "summary", label: "Compact Summary" },
+              { value: "hero_rail", label: "Studio Slate Clock Hero & Weather Rail" }
             ]
           }
         }
-      }
+      },
+      { name: "floor_label", label: 'Floor Label Suffix (hero_rail)', selector: { text: {} } }
     ];
 
     const layoutSchema = [
       { name: "max_days", label: 'Max Forecast Days', selector: { number: { min: 1, max: 15, mode: "box" } } },
-      { name: "warning_entity", label: 'Warning Entity (Optional)', selector: { entity: {} } }
+      { name: "warning_entity", label: 'Warning Entity (Optional)', selector: { entity: {} } },
+      { name: "show_clock", label: 'Show Hero Clock (hero_rail)', selector: { boolean: {} } },
+      { name: "flat", label: 'Flat Panel Mode (Borderless inside Studio Slate panel)', selector: { boolean: {} } }
     ];
 
     return html`

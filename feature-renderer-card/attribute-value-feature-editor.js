@@ -1,5 +1,7 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
+
 /**
  * AttributeValueFeatureEditor
  * Visual configuration editor UI for the AttributeValueFeature custom card feature.
@@ -32,7 +34,7 @@ class AttributeValueFeatureEditor extends HAControlBase {
    * 
    * @type {string}
    */
-  get translationVersion() { return "1.0.0"; }
+  get translationVersion() { return VERSION; }
 
   /**
    * Receives configuration details from Lovelace dashboard interface.

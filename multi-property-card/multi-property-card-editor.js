@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.49';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.50';
 
 /**
  * MultiPropertyCardEditor
@@ -65,6 +65,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
       "show_value",
       "show_icon",
       "show_unavailable",
+      "flat",
       "layout",
       "entities"
     ];
@@ -295,7 +296,8 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
           { name: "show_label", label: this._localize('show_labels'), selector: { boolean: {} } },
           { name: "show_value", label: this._localize('show_values'), selector: { boolean: {} } },
           { name: "show_icon", label: this._localize('show_icons') || "Show Icons", selector: { boolean: {} } },
-          { name: "show_unavailable", label: show_unavailable, selector: { boolean: {} } }
+          { name: "show_unavailable", label: show_unavailable, selector: { boolean: {} } },
+          { name: "flat", label: "Flat Border / Zero Elevation", selector: { boolean: {} } }
         ]
       },
       {
@@ -334,6 +336,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
     addIfDiff("show_value", true);
     addIfDiff("show_icon", true);
     addIfDiff("show_unavailable", false);
+    addIfDiff("flat", false);
     if (this._config.layout !== undefined) cleaned.layout = this._config.layout;
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
@@ -427,6 +430,7 @@ class MultiPropertyCardEditor extends HAControlThresholdBase {
           show_value: this._config.show_value !== false,
           show_icon: this._config.show_icon !== false,
           show_unavailable: this._config.show_unavailable === true,
+          flat: this._config.flat === true,
           layout: this._config.layout || "row"
         }}
             .schema=${this._globalSchema()}

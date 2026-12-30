@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.2.5';
 
 const RAIN_CONDITIONS = new Set(["rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"]);
 
@@ -122,6 +122,15 @@ class WeatherGridCard extends HAControlBase {
     this._subToken = 0;
     this._nowTick = Date.now();
     this._clockTimer = null;
+    this._visListenerAttached = false;
+    this._onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        this._clearClockTimer();
+      } else {
+        this._nowTick = Date.now();
+        this._syncClockTimer();
+      }
+    };
   }
 
   /**
@@ -144,18 +153,30 @@ class WeatherGridCard extends HAControlBase {
     this._syncClockTimer();
   }
 
-  _syncClockTimer() {
+  _clearClockTimer() {
     if (this._clockTimer) {
-      clearInterval(this._clockTimer);
+      clearTimeout(this._clockTimer);
       this._clockTimer = null;
     }
+  }
+
+  _syncClockTimer() {
+    this._clearClockTimer();
+    if (typeof document !== 'undefined' && document.hidden) return;
     if (this.isConnected && this.config?.mode === 'hero_rail' && this.config?.show_clock !== false) {
-      this._clockTimer = setInterval(() => {
-        this._nowTick = Date.now();
-      }, 1000);
-      if (typeof this._clockTimer?.unref === 'function') {
-        this._clockTimer.unref();
-      }
+      const scheduleNext = () => {
+        const delay = 60000 - (Date.now() % 60000) + 50;
+        this._clockTimer = setTimeout(() => {
+          this._clockTimer = null;
+          if (!this.isConnected || (typeof document !== 'undefined' && document.hidden)) return;
+          this._nowTick = Date.now();
+          scheduleNext();
+        }, delay);
+        if (typeof this._clockTimer?.unref === 'function') {
+          this._clockTimer.unref();
+        }
+      };
+      scheduleNext();
     }
   }
 
@@ -164,15 +185,20 @@ class WeatherGridCard extends HAControlBase {
    */
   connectedCallback() {
     super.connectedCallback();
+    if (!this._visListenerAttached && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+      this._visListenerAttached = true;
+    }
     this._subscribeForecasts();
     this._syncClockTimer();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    if (this._clockTimer) {
-      clearInterval(this._clockTimer);
-      this._clockTimer = null;
+    this._clearClockTimer();
+    if (this._visListenerAttached && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+      this._visListenerAttached = false;
     }
     this._unsubscribeForecasts();
     this._closeDetails();
@@ -540,7 +566,7 @@ class WeatherGridCard extends HAControlBase {
    * Renders the next 5 days.
    */
   _renderSummary(stateObj) {
-    const maxDays = parseInt(this.config?.max_days || 5, 10);
+    const maxDays = parseInt(this.config?.max_days, 10) || 5;
     const forecastDays = this._forecast ? this._forecast.slice(0, maxDays) : [];
     const locale = this.hass.locale || { language: 'en' };
 
@@ -583,7 +609,8 @@ class WeatherGridCard extends HAControlBase {
    */
   _renderGrid(stateObj) {
     const warning = this._getWarning();
-    const forecastDays = this._forecast ? this._forecast.slice(0, parseInt(this.config.max_days)) : [];
+    const maxDays = parseInt(this.config.max_days, 10) || 7;
+    const forecastDays = this._forecast ? this._forecast.slice(0, maxDays) : [];
     const locale = this.hass.locale || { language: 'en' };
 
     return html`

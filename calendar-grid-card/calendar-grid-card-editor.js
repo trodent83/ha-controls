@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.65';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.4.66';
 
 /**
  * CalendarGridCardEditor
@@ -246,6 +246,10 @@ class CalendarGridCardEditor extends HAControlBase {
     if (this._config.today_background !== undefined) cleaned.today_background = this._config.today_background;
     if (this._config.today_border !== undefined) cleaned.today_border = this._config.today_border;
     if (this._config.event_features !== undefined) cleaned.event_features = this._config.event_features;
+    if (this._config.month_start !== undefined) cleaned.month_start = this._config.month_start;
+    addIfDiff("rolling_month", false);
+    if (this._config.day_tap_action !== undefined) cleaned.day_tap_action = this._config.day_tap_action;
+    if (this._config.popup_config !== undefined) cleaned.popup_config = this._config.popup_config;
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {

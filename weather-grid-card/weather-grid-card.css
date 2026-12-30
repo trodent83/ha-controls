@@ -69,7 +69,7 @@ ha-card.is-flat {
 }
 
 .clock-colon {
-  animation: wg-colon-pulse 1.1s steps(1, end) infinite;
+  opacity: 0.9;
 }
 
 .clock-date {

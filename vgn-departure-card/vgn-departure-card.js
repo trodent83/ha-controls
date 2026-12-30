@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '2.1.1';
 
 /**
  * VGN/VAG API endpoint for departures using the VGN outer-network EFA endpoint.
@@ -219,7 +219,8 @@ class VGNDepartureCard extends HAControlBase {
   }
 
   _getWatchedEntities(config) {
-    const cfg = config || this.config;
+    const cfg = config !== undefined ? config : this.config;
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
     const watched = new Set(super._getWatchedEntities(cfg));
     if (cfg?.calendar_entity) {
       watched.add(cfg.calendar_entity);
@@ -237,7 +238,7 @@ class VGNDepartureCard extends HAControlBase {
       if (watch.helper) watched.add(watch.helper);
       if (watch.alerts_enabled_switch) watched.add(watch.alerts_enabled_switch);
     }
-    return Array.from(watched);
+    return this._cacheWatchedEntities(cfg, Array.from(watched));
   }
 
   _calendarCacheKey(calEntity) {
@@ -349,15 +350,6 @@ class VGNDepartureCard extends HAControlBase {
     super.connectedCallback();
     this._restoreFromCache();
     this._startPolling();
-    if (this.config?.mode === "hub" && !this._hubClockTimer) {
-      this._hubClockTimer = setInterval(() => {
-        this._hubTick = Date.now();
-        this._recomputeLocalTick();
-      }, 30000);
-      if (typeof this._hubClockTimer?.unref === "function") {
-        this._hubClockTimer.unref();
-      }
-    }
     document.addEventListener('visibilitychange', this._handleVisibilityChange);
     window.addEventListener('vgn-calendar-refreshed', this._handleCalendarRefreshed);
   }
@@ -410,18 +402,49 @@ class VGNDepartureCard extends HAControlBase {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopPolling();
-    if (this._hubClockTimer) {
-      clearInterval(this._hubClockTimer);
-      this._hubClockTimer = null;
-    }
     document.removeEventListener('visibilitychange', this._handleVisibilityChange);
     window.removeEventListener('vgn-calendar-refreshed', this._handleCalendarRefreshed);
+  }
+
+  _syncHubTickIfMinuteChanged() {
+    const nowMs = Date.now();
+    if (_fmtTimeHM(new Date(nowMs)) !== _fmtTimeHM(new Date(this._hubTick))) {
+      this._hubTick = nowMs;
+    }
+  }
+
+  _startHubClockTimer() {
+    this._stopHubClockTimer();
+    if (!this.isConnected || this.config?.mode !== "hub" || this.config?.disable_timer) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    const scheduleNext = () => {
+      const delay = 60000 - (Date.now() % 60000) + 50;
+      this._hubClockTimer = setTimeout(() => {
+        this._hubClockTimer = null;
+        if (!this.isConnected || this.config?.mode !== "hub" || this.config?.disable_timer || (typeof document !== "undefined" && document.hidden)) return;
+        this._syncHubTickIfMinuteChanged();
+        this._recomputeLocalTick();
+        scheduleNext();
+      }, delay);
+      if (typeof this._hubClockTimer?.unref === "function") {
+        this._hubClockTimer.unref();
+      }
+    };
+    scheduleNext();
+  }
+
+  _stopHubClockTimer() {
+    if (this._hubClockTimer) {
+      clearTimeout(this._hubClockTimer);
+      this._hubClockTimer = null;
+    }
   }
 
   _handleVisibilityChange() {
     if (document.hidden) {
       this._stopPolling();
     } else {
+      this._syncHubTickIfMinuteChanged();
       if (this.config?.disable_timer) {
         // Screen wake / active view: recompute countdowns and refresh departures without starting timers
         if (this.config.calendar_entity) {
@@ -445,10 +468,12 @@ class VGNDepartureCard extends HAControlBase {
     // Immediate initial fetch
     this._fetchDepartures();
 
-    // Tablet power saving: if disable_timer is true, skip both local countdown loop and poll interval
+    // Tablet power saving: if disable_timer is true, skip local countdown loop, hub clock timer, and poll interval
     if (this.config?.disable_timer) {
       return;
     }
+
+    this._startHubClockTimer();
 
     // Align local countdown ticker with wall clock half-minute marks (:00, :30)
     // Ensures clean rollover of minutes without arbitrary timer phase drift
@@ -482,6 +507,7 @@ class VGNDepartureCard extends HAControlBase {
       clearTimeout(this._localTickTimer);
       this._localTickTimer = null;
     }
+    this._stopHubClockTimer();
   }
 
   _getDeparturesSignature() {
@@ -851,11 +877,15 @@ class VGNDepartureCard extends HAControlBase {
     const toMin = hm(this.config?.time_to || "23:59");
 
     const newDepartures = {};
+    const newPast = {};
     const newNext = {};
     const newGoneForDay = {};
 
-    for (const watch of this._getActiveWatches()) {
+    const watchesList = this._getActiveWatches();
+    for (let wIdx = 0; wIdx < watchesList.length; wIdx++) {
+      const watch = watchesList[wIdx];
       const line = watch.line;
+      const wKey = this._watchKey(watch, wIdx);
       const dir = (watch.direction || '').toLowerCase();
       const stopDhid = watch.stop_dhid || this.config.stop_dhid;
       const stopResult = stopResults[stopDhid] || { type: 'efa', data: [] };
@@ -909,13 +939,13 @@ class VGNDepartureCard extends HAControlBase {
 
       const isGoneForDay = upcoming.length === 0 && (this.config?.rolling_hours ? false : nowMin > toMin);
 
-      this._pastDepartures = this._pastDepartures || {};
-      this._pastDepartures[line] = pastList;
-      newDepartures[line] = upcoming;
-      newNext[line] = activeUp.length > 0 ? activeUp[0].minutesUntil : null;
-      newGoneForDay[line] = isGoneForDay;
+      newPast[wKey] = pastList;
+      newDepartures[wKey] = upcoming;
+      newNext[wKey] = activeUp.length > 0 ? activeUp[0].minutesUntil : null;
+      newGoneForDay[wKey] = isGoneForDay;
     }
 
+    this._pastDepartures = newPast;
     this._departures = newDepartures;
     this._nextDepartures = newNext;
     this._goneForDay = newGoneForDay;
@@ -1283,7 +1313,7 @@ class VGNDepartureCard extends HAControlBase {
         <div class="bus-now-divider">
           <span class="bus-now-line"></span>
           <span class="bus-now-pill">
-            <span class="bus-now-dot bus-anim-pulse"></span>
+            <span class="bus-now-dot"></span>
             <span>NOW · ${nowClock}</span>
           </span>
           <span class="bus-now-line"></span>
@@ -1370,10 +1400,13 @@ class VGNDepartureCard extends HAControlBase {
 
     const w0 = watches[0] || { line: "456" };
     const w1 = watches[1] || null;
+    const isHouseHolidayEntity = String(this.config.holiday_entity || "").includes("house_holiday_mode");
+    const holidayBannerText = isHouseHolidayEntity
+      ? "Holiday — Alerts & Live Poll Paused"
+      : "Holiday — Floor Alerts Muted";
 
     return html`
       ${this.renderStyle('vgn-departure-card.css')}
-      ${this.renderConfigValidationWarning()}
       <div class="bus-hub-stage">
         <!-- 1. Compact Top Control Bar -->
         <div class="bus-ss-card bus-top-bar">
@@ -1393,7 +1426,7 @@ class VGNDepartureCard extends HAControlBase {
             </span>
 
             ${isHoliday
-              ? html`<span class="bus-pill pill-orange"><ha-icon icon="mdi:bag-suitcase"></ha-icon><span>Holiday — Alerts &amp; Live Poll Paused</span></span>`
+              ? html`<span class="bus-pill pill-orange"><ha-icon icon="mdi:bag-suitcase"></ha-icon><span>${holidayBannerText}</span></span>`
               : html`<span class="bus-pill pill-ok"><ha-icon icon="mdi:check"></ha-icon><span>Live Schedule</span></span>`}
           </div>
 
@@ -1470,7 +1503,6 @@ class VGNDepartureCard extends HAControlBase {
     const isFlat = this.config.flat === true;
     return html`
       ${this.renderStyle('vgn-departure-card.css')}
-      ${this.renderConfigValidationWarning()}
       <ha-card class="vgn-card ${inWindow ? 'in-window' : 'out-window'} ${isFlat ? 'is-flat' : ''}">
         <div class="vgn-header">
           <div class="vgn-header-left">

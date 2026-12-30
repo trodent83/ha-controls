@@ -72,7 +72,6 @@ ha-card.is-flat .content-container {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   box-sizing: border-box;
   transition: transform 0.12s cubic-bezier(0.4, 0, 0.2, 1), background 0.15s ease, border-color 0.15s ease;
-  will-change: transform;
   -webkit-tap-highlight-color: transparent; /* Cleaner mobile tap response */
   min-width: 0;
 }
@@ -398,13 +397,15 @@ feature-renderer-card > * {
 .corner-pill.danger { color: #fecaca; border-color: rgba(239, 68, 68, 0.65); background: rgba(239, 68, 68, 0.24); }
 .corner-pill.purple { color: #e9d5ff; border-color: rgba(168, 85, 247, 0.55); background: rgba(168, 85, 247, 0.20); }
 
-/* Alarm pulsing border halo */
+/* Alarm pulsing border halo (GPU-composited opacity animation without box-shadow repaint) */
 @keyframes pulse-red {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
-  50% { box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.16), inset 0 0 10px rgba(239, 68, 68, 0.22); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
 }
 
 .anim-alarm {
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35), inset 0 0 10px rgba(239, 68, 68, 0.18);
+  will-change: opacity;
   animation: pulse-red 1.3s ease-in-out infinite;
 }
 

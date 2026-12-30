@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.48';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.49';
 
 /**
  * MultiStateCardEditor
@@ -63,7 +63,15 @@ class MultiStateCardEditor extends HAControlBase {
       "layout",
       "entities",
       "show_unavailable",
-      "dim_unavailable"
+      "dim_unavailable",
+      "flat",
+      "grow",
+      "align_bottom",
+      "tile_min_height",
+      "columns",
+      "divider_mode",
+      "horizontal",
+      "debug"
     ];
     this._unrecognizedKeys = this._validateConfigKeys(config, knownKeys);
   }
@@ -271,18 +279,51 @@ class MultiStateCardEditor extends HAControlBase {
     if (this._config.layout !== undefined) cleaned.layout = this._config.layout;
     addIfDiff("show_unavailable", false);
     addIfDiff("dim_unavailable", true);
+    for (const topKey of [
+      "flat",
+      "grow",
+      "align_bottom",
+      "tile_min_height",
+      "columns",
+      "divider_mode",
+      "horizontal",
+      "debug"
+    ]) {
+      if (this._config[topKey] !== undefined) cleaned[topKey] = this._config[topKey];
+    }
+
+    const entityAllowedKeys = [
+      "entity",
+      "name",
+      "disabled_expression",
+      "dim_unavailable",
+      "state_animations",
+      "tap_action",
+      "hold_action",
+      "features",
+      "horizontal",
+      "tile_color",
+      "tile_color_expression",
+      "state_tile_colors",
+      "tile_animation_expression",
+      "corner_badge_entity",
+      "corner_badge_expression",
+      "corner_badge_suffix",
+      "corner_badge_color",
+      "corner_badge_color_expression",
+      "corner_badge_min",
+      "corner_badge_round",
+      "status_dot",
+      "status_dot_expression"
+    ];
 
     if (this._config.entities && Array.isArray(this._config.entities)) {
       cleaned.entities = this._config.entities.map(ent => {
         if (typeof ent !== 'object' || ent === null) return ent;
         const e = {};
-        if (ent.entity !== undefined) e.entity = ent.entity;
-        if (ent.disabled_expression !== undefined) e.disabled_expression = ent.disabled_expression;
-        if (ent.dim_unavailable !== undefined) e.dim_unavailable = ent.dim_unavailable;
-        if (ent.state_animations !== undefined) e.state_animations = ent.state_animations;
-        if (ent.tap_action !== undefined) e.tap_action = ent.tap_action;
-        if (ent.hold_action !== undefined) e.hold_action = ent.hold_action;
-        if (ent.features !== undefined) e.features = ent.features;
+        for (const ek of entityAllowedKeys) {
+          if (ent[ek] !== undefined) e[ek] = ent[ek];
+        }
         return e;
       });
     }

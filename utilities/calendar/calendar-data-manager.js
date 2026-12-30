@@ -1,5 +1,33 @@
 import { CalendarEventModel } from "./calendar-event-model.js?v=0.4.36";
 
+const CALENDAR_CACHE_TTL_MS = 15000;
+export const CALENDAR_DATA_CACHE = new Map();
+export const CALENDAR_DATA_IN_FLIGHT = new Map();
+const _apiFnScopeIds = new WeakMap();
+let _nextApiScopeId = 1;
+
+function getCalendarCacheKey(hass, entityId, startStr, endStr) {
+  const st = hass?.states?.[entityId];
+  if (st?.last_updated) {
+    return `${entityId}|${startStr}|${endStr}|lu:${st.last_updated}`;
+  }
+  const fn = hass?.callApi;
+  if (typeof fn === "function") {
+    let id = _apiFnScopeIds.get(fn);
+    if (!id) {
+      id = _nextApiScopeId++;
+      _apiFnScopeIds.set(fn, id);
+    }
+    return `${entityId}|${startStr}|${endStr}|api:${id}|st:${st?.state ?? ""}`;
+  }
+  return `${entityId}|${startStr}|${endStr}|st:${st?.state ?? ""}`;
+}
+
+export function clearCalendarDataCache() {
+  CALENDAR_DATA_CACHE.clear();
+  CALENDAR_DATA_IN_FLIGHT.clear();
+}
+
 /**
  * CalendarDataManager
  * Utility class to query, filter, and fetch calendar events from Home Assistant REST APIs.
@@ -47,12 +75,34 @@ export class CalendarDataManager {
             }
         }
 
-        // Fetch calendar event arrays from all unique sources concurrently
+        // Fetch calendar event arrays from all unique sources concurrently with 15s TTL & in-flight deduplication
         const fetchPromises = uniqueEntities.map(async (entityConf) => {
             const entityId = typeof entityConf === "object" ? entityConf.entity : entityConf;
             try {
-                const path = `calendars/${entityId}?start=${startStr}&end=${endStr}`;
-                const events = await this.hass.callApi("GET", path);
+                const cacheKey = getCalendarCacheKey(this.hass, entityId, startStr, endStr);
+                const nowMs = Date.now();
+                const cached = CALENDAR_DATA_CACHE.get(cacheKey);
+                let events;
+
+                if (cached && (nowMs - cached.ts) < CALENDAR_CACHE_TTL_MS) {
+                    events = cached.events;
+                } else {
+                    let inFlight = CALENDAR_DATA_IN_FLIGHT.get(cacheKey);
+                    if (!inFlight) {
+                        const path = `calendars/${entityId}?start=${startStr}&end=${endStr}`;
+                        inFlight = this.hass.callApi("GET", path).then((resp) => {
+                            const list = Array.isArray(resp) ? resp : null;
+                            if (list) {
+                                CALENDAR_DATA_CACHE.set(cacheKey, { events: list, ts: Date.now() });
+                            }
+                            return list;
+                        }).finally(() => {
+                            CALENDAR_DATA_IN_FLIGHT.delete(cacheKey);
+                        });
+                        CALENDAR_DATA_IN_FLIGHT.set(cacheKey, inFlight);
+                    }
+                    events = await inFlight;
+                }
 
                 // Validate response
                 if (!events || !Array.isArray(events)) return [];

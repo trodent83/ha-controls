@@ -367,4 +367,163 @@ describe("FitGridLayout Zero-Scroll & Lifecycle Regression Suite", () => {
     assert.doesNotMatch(cleaningJson, /"id":"idle_actions"/);
     assert.equal(evaluateLovelaceVisibility([{ condition: "numeric_state", entity: "x", above: 0 }], { states: { x: { state: "15" } } }), true);
   });
+
+  it("FitStackCard.shouldUpdate forwards hass synchronously to visible child cards (including implicit watched entities) without re-rendering FitStackCard", async () => {
+    const stack = new FitStackCard();
+    const visibleChild = { id: "rad", hass: null };
+    const hiddenChild = { id: "paused", hass: null };
+    globalThis.window.loadCardHelpers = async () => ({
+      createCardElement: (c) => (c.id === "rad" ? visibleChild : hiddenChild)
+    });
+
+    await stack.setConfig({
+      cards: [
+        { id: "rad", type: "custom:radiator-control-card" },
+        {
+          id: "paused",
+          type: "custom:multi-state-card",
+          visibility: [{ condition: "state", entity: "binary_sensor.robot_active", state: "on" }]
+        }
+      ]
+    });
+
+    const hass1 = {
+      language: "en",
+      states: {
+        "binary_sensor.robot_active": { state: "off" },
+        "input_number.washroom_auto_dehum_on_hum": { state: "60" }
+      }
+    };
+    stack.hass = hass1;
+    // Initial hass push establishes _lastVisibleMask during LitElement's update cycle
+    assert.equal(stack.shouldUpdate(new Map([["hass", undefined]])), true);
+    stack.updated(new Map([["hass", undefined]]));
+    assert.equal(visibleChild.hass, hass1);
+    assert.equal(hiddenChild.hass, null, "Hidden child card must not receive hass ticks while hidden");
+
+    // Implicit child entity changes without altering FitStackCard's visibility mask:
+    // FitStackCard itself must NOT re-render (returns false), while visibleChild receives hass2 synchronously!
+    const hass2 = {
+      language: "en",
+      states: {
+        "binary_sensor.robot_active": { state: "off" },
+        "input_number.washroom_auto_dehum_on_hum": { state: "65" }
+      }
+    };
+    stack.hass = hass2;
+    assert.equal(stack.shouldUpdate(new Map([["hass", hass1]])), false);
+    assert.equal(visibleChild.hass, hass2, "Visible child card must synchronously receive updated hass");
+    assert.equal(hiddenChild.hass, null, "Hidden child card must remain skipped while hidden");
+
+    // Visibility bitmask transition (hidden -> visible) must return true and push hass3 to newly visible child
+    const hass3 = {
+      language: "en",
+      states: {
+        "binary_sensor.robot_active": { state: "on" },
+        "input_number.washroom_auto_dehum_on_hum": { state: "65" }
+      }
+    };
+    stack.hass = hass3;
+    assert.equal(stack.shouldUpdate(new Map([["hass", hass2]])), true);
+    assert.equal(hiddenChild.hass, hass3, "Newly visible child must immediately receive hass");
+  });
+
+  it("FitGridLayout _popupStack supports nested popups, single-level pop on close button/event, and closeAll on scrim", async () => {
+    const el = new FitGridLayout();
+    el.hass = { language: "en", states: {} };
+    globalThis.window.loadCardHelpers = async () => ({
+      createCardElement: (c) => ({ tag: c.type, config: c, hass: null })
+    });
+
+    await el._showPopup({
+      heading: "Parent Popup",
+      body: { type: "custom:radiator-control-card" }
+    });
+    assert.equal(el._activePopup, true);
+    assert.equal(el._popupHeading, "Parent Popup");
+    assert.equal(el._popupEl.tag, "custom:radiator-control-card");
+    assert.equal(el._popupStack.length, 0);
+
+    const parentPopupEl = el._popupEl;
+
+    // Open nested popup (e.g. Drying Limits opened from inside Radiator popup)
+    await el._showPopup({
+      heading: "Nested Drying Limits",
+      body: { type: "custom:floorplan-svg-card", mode: "drying_limits" }
+    });
+    assert.equal(el._activePopup, true);
+    assert.equal(el._popupHeading, "Nested Drying Limits");
+    assert.equal(el._popupEl.tag, "custom:floorplan-svg-card");
+    assert.equal(el._popupStack.length, 1);
+    assert.equal(el._popupStack[0].el, parentPopupEl);
+
+    // Popping one level via close button / close-grid-popup restores parent popup
+    el._handleClosePopup({ stopPropagation() {} });
+    assert.equal(el._activePopup, true);
+    assert.equal(el._popupHeading, "Parent Popup");
+    assert.equal(el._popupEl, parentPopupEl);
+    assert.equal(el._popupStack.length, 0);
+
+    // Re-open nested popup and test closeAll: true (scrim backdrop click)
+    await el._showPopup({
+      heading: "Nested Drying Limits 2",
+      body: { type: "custom:floorplan-svg-card", mode: "drying_limits" }
+    });
+    assert.equal(el._popupStack.length, 1);
+    el._handleClosePopup({ detail: { closeAll: true } });
+    assert.equal(el._activePopup, false);
+    assert.equal(el._popupEl, null);
+    assert.equal(el._popupHeading, "");
+    assert.equal(el._popupStack.length, 0);
+  });
+
+  it("FitGridLayout deduplicates document.documentElement.style.setProperty writes and filters hidden top-level cards in shouldUpdate", () => {
+    let rootPropWrites = 0;
+    const origSetProp = globalThis.document.documentElement.style.setProperty;
+    globalThis.document.documentElement.style = {
+      setProperty: () => { rootPropWrites++; },
+      removeProperty: () => {}
+    };
+    try {
+      const el = new FitGridLayout();
+      el.clientWidth = 1280;
+      el.clientHeight = 744;
+      const container = createMockContainer({ scrollWidth: 1000, scrollHeight: 600 });
+      el.shadowRoot = { getElementById: (id) => (id === "grid-container" ? container : null) };
+
+      el._calculateScale();
+      const firstWrites = rootPropWrites;
+      assert.ok(firstWrites > 0, "Initial scale calculation should write root CSS vars");
+
+      // Force recalculation with dirty content but identical scale/dimensions -> 0 duplicate root style writes
+      el._contentDirty = true;
+      el._calculateScale();
+      assert.equal(rootPropWrites, firstWrites, "Unchanged root CSS vars must not dirty <html> style attribute");
+
+      // Top-level card visibility bitmask filtering in FitGridLayout.shouldUpdate
+      el.config = {
+        cards: [
+          { type: "custom:room-status-card" },
+          { type: "custom:multi-state-card", visibility: [{ condition: "state", entity: "input_boolean.show_extra", state: "on" }] }
+        ]
+      };
+      const visCard = { hass: null };
+      const hidCard = { hass: null };
+      el.cards = [visCard, hidCard];
+
+      const h1 = { language: "en", states: { "input_boolean.show_extra": { state: "off" } } };
+      el.hass = h1;
+      el.shouldUpdate(new Map([["hass", undefined]]));
+      assert.equal(visCard.hass, h1);
+      assert.equal(hidCard.hass, null);
+
+      const h2 = { language: "en", states: { "input_boolean.show_extra": { state: "on" } } };
+      el.hass = h2;
+      assert.equal(el.shouldUpdate(new Map([["hass", h1]])), true, "Top-level visibility change must trigger host re-render");
+      assert.equal(el._contentDirty, true);
+      assert.equal(hidCard.hass, h2);
+    } finally {
+      globalThis.document.documentElement.style.setProperty = origSetProp;
+    }
+  });
 });

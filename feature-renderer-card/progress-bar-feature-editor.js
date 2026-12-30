@@ -1,5 +1,7 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '0.1.45';
+
 /**
  * ProgressBarFeatureEditor
  * Visual configuration editor UI for the ProgressBarFeature custom card feature.
@@ -12,7 +14,7 @@ class ProgressBarFeatureEditor extends HAControlBase {
   }
 
   get translationPath() { return "/local/ha-controls/feature-renderer-card/translations"; }
-  get translationVersion() { return "0.1.41"; }
+  get translationVersion() { return VERSION; }
 
   setConfig(config) {
     this._config = config;
@@ -45,6 +47,7 @@ class ProgressBarFeatureEditor extends HAControlBase {
       },
       { name: "unit", label: "Unit of Measurement Override (e.g. %)", selector: { text: {} } },
       { name: "color", label: "Color (empty to inherit)", selector: { text: {} } },
+      { name: "color_expression", label: "Color Expression (JS)", selector: { text: {} } },
       {
         name: "",
         type: "grid",

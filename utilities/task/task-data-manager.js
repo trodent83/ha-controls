@@ -1,3 +1,31 @@
+const TASK_CACHE_TTL_MS = 15000;
+export const TASK_DATA_CACHE = new Map();
+export const TASK_DATA_IN_FLIGHT = new Map();
+const _wsFnScopeIds = new WeakMap();
+let _nextWsScopeId = 1;
+
+function getTaskCacheScope(hass, entityId) {
+  const st = hass?.states?.[entityId];
+  if (st?.last_updated) {
+    return `${entityId}|lu:${st.last_updated}`;
+  }
+  const fn = hass?.callWS;
+  if (typeof fn === "function") {
+    let id = _wsFnScopeIds.get(fn);
+    if (!id) {
+      id = _nextWsScopeId++;
+      _wsFnScopeIds.set(fn, id);
+    }
+    return `${entityId}|ws:${id}|st:${st?.state ?? ""}`;
+  }
+  return `${entityId}|st:${st?.state ?? ""}`;
+}
+
+export function clearTaskDataCache() {
+  TASK_DATA_CACHE.clear();
+  TASK_DATA_IN_FLIGHT.clear();
+}
+
 /**
  * TaskDataManager
  * Utility class to query, filter, and fetch todo list items from Home Assistant.
@@ -36,16 +64,37 @@ export class TaskDataManager {
       if (!this.hass.states[entity_id]) return [];
 
       try {
-        // Fetch the list of items for the todo entity via WebSocket
-        const response = await this.hass.callWS({
-          type: "todo/item/list",
-          entity_id
-        });
+        const cacheKey = getTaskCacheScope(this.hass, entity_id);
+        const nowMs = Date.now();
+        const cached = TASK_DATA_CACHE.get(cacheKey);
+        let rawItems;
+
+        if (cached && (nowMs - cached.ts) < TASK_CACHE_TTL_MS) {
+          rawItems = cached.items;
+        } else {
+          let inFlight = TASK_DATA_IN_FLIGHT.get(cacheKey);
+          if (!inFlight) {
+            inFlight = this.hass.callWS({
+              type: "todo/item/list",
+              entity_id
+            }).then((response) => {
+              const list = Array.isArray(response?.items) ? response.items : null;
+              if (list) {
+                TASK_DATA_CACHE.set(cacheKey, { items: list, ts: Date.now() });
+              }
+              return list;
+            }).finally(() => {
+              TASK_DATA_IN_FLIGHT.delete(cacheKey);
+            });
+            TASK_DATA_IN_FLIGHT.set(cacheKey, inFlight);
+          }
+          rawItems = await inFlight;
+        }
 
         // Skip if the response is invalid or contains no items (Early Return Pattern)
-        if (!response || !response.items) return [];
+        if (!rawItems) return [];
 
-        let items = response.items;
+        let items = rawItems;
 
         // Process filters only if the entity configuration is an object
         if (typeof entityConf === 'object') {

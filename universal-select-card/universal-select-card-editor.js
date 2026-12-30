@@ -4,7 +4,7 @@ import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.44';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.0.45';
 
 /**
  * UniversalSelectCardEditor
@@ -65,6 +65,10 @@ class UniversalSelectCardEditor extends HAControlBase {
       "lock_entity",
       "show_label",
       "layout",
+      "compact",
+      "flat",
+      "tiles",
+      "align_bottom",
       "options_order",
       "options_config"
     ];
@@ -93,6 +97,16 @@ class UniversalSelectCardEditor extends HAControlBase {
             ]
           }
         }
+      },
+      {
+        name: "",
+        type: "grid",
+        schema: [
+          { name: "compact", label: "Compact Mode", selector: { boolean: {} } },
+          { name: "flat", label: "Flat Border / Zero Elevation", selector: { boolean: {} } },
+          { name: "tiles", label: "Tile Grid Mode", selector: { boolean: {} } },
+          { name: "align_bottom", label: "Align Bottom", selector: { boolean: {} } }
+        ]
       }
     ];
   }
@@ -137,6 +151,10 @@ class UniversalSelectCardEditor extends HAControlBase {
     if (this._config.lock_entity !== undefined) cleaned.lock_entity = this._config.lock_entity;
     addIfDiff("show_label", true);
     addIfDiff("layout", "row");
+    addIfDiff("compact", false);
+    addIfDiff("flat", false);
+    addIfDiff("tiles", false);
+    addIfDiff("align_bottom", false);
     if (this._config.options_order !== undefined) cleaned.options_order = this._config.options_order;
 
     if (this._config.options_config && typeof this._config.options_config === 'object') {
@@ -487,7 +505,15 @@ class UniversalSelectCardEditor extends HAControlBase {
       const { options_config, options_order, ...rest } = newConfig;
       this._config = rest;
     } else {
-      const schemaNames = new Set(this._baseSchema().map(s => s.name));
+      const schemaNames = new Set();
+      for (const s of this._baseSchema()) {
+        if (s.name) schemaNames.add(s.name);
+        if (Array.isArray(s.schema)) {
+          for (const sub of s.schema) {
+            if (sub.name) schemaNames.add(sub.name);
+          }
+        }
+      }
       const next = {};
       for (const [k, v] of Object.entries(this._config || {})) {
         if (!schemaNames.has(k)) next[k] = v;

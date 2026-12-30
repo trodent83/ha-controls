@@ -4,7 +4,7 @@ import { HAControlThresholdBase, html } from "../ha-control-threshold-base.js?v=
  * Cache-busting version parameter for dynamic asset loading, parsed from module import query string.
  * @type {string}
  */
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.6';
 
 /**
  * RadiatorControlCard
@@ -48,33 +48,41 @@ class RadiatorControlCard extends HAControlThresholdBase {
   }
 
   _getWatchedEntities(config) {
+    const cfg = config !== undefined ? config : this.config;
+    if (this._isWatchedCacheValid(cfg)) return this._watchedEntities;
     const entities = new Set();
-    if (this.config?.climate_entity) entities.add(this.config.climate_entity);
-    if (this.config?.sensor_entity) entities.add(this.config.sensor_entity);
-    if (this.config?.select_entity) entities.add(this.config.select_entity);
-    if (this.config?.timer_entity) entities.add(this.config.timer_entity);
-    if (this.config?.door_sensor_entity) entities.add(this.config.door_sensor_entity);
-    if (this.config?.heat_level_entity) entities.add(this.config.heat_level_entity);
-    if (this.config?.child_lock_entity) entities.add(this.config.child_lock_entity);
-    if (this.config?.power_entity) entities.add(this.config.power_entity);
-    if (this.config?.tank_full_entity) entities.add(this.config.tank_full_entity);
-    entities.add(this.config?.dehumidifier_entity || 'switch.dehumidifier_power_control');
-    entities.add(this.config?.dehumidifier_run_time_entity || 'input_number.dehumidifier_run_time');
-    entities.add(this.config?.dehumidifier_threshold_entity || 'input_number.dehumidifier_cleaning_threshold');
-    [
-      'input_number.washroom_auto_dehum_on_hum',
-      'input_number.washroom_auto_dehum_off_hum',
-      'input_number.washroom_temp_alert_low',
-      'input_number.washroom_temp_warn_low',
-      'input_number.washroom_temp_warn_high',
-      'input_number.washroom_temp_alert_high'
-    ].forEach(e => entities.add(e));
+    if (cfg?.climate_entity) entities.add(cfg.climate_entity);
+    if (cfg?.sensor_entity) entities.add(cfg.sensor_entity);
+    if (cfg?.select_entity) entities.add(cfg.select_entity);
+    if (cfg?.timer_entity) entities.add(cfg.timer_entity);
+    if (cfg?.door_sensor_entity) entities.add(cfg.door_sensor_entity);
+    if (cfg?.heat_level_entity) entities.add(cfg.heat_level_entity);
+    if (cfg?.child_lock_entity) entities.add(cfg.child_lock_entity);
+    if (cfg?.power_entity) entities.add(cfg.power_entity);
+    if (cfg?.tank_full_entity) entities.add(cfg.tank_full_entity);
+    entities.add(cfg?.dehumidifier_entity || 'switch.dehumidifier_power_control');
+    entities.add(cfg?.dehumidifier_run_time_entity || 'input_number.dehumidifier_run_time');
+    entities.add(cfg?.dehumidifier_threshold_entity || 'input_number.dehumidifier_cleaning_threshold');
 
-    const scanned = super._getWatchedEntities(config);
+    const isWashroomSensor = cfg?.sensor_entity === 'sensor.sonoff_snzb_02d_temperature';
+    if (isWashroomSensor) {
+      [
+        'input_number.washroom_temp_alert_low',
+        'input_number.washroom_temp_warn_low',
+        'input_number.washroom_temp_warn_high',
+        'input_number.washroom_temp_alert_high'
+      ].forEach(e => entities.add(e));
+    }
+    if (isWashroomSensor || (cfg?.compact === true && cfg?.select_entity === 'input_select.washroom_control')) {
+      entities.add('input_number.washroom_auto_dehum_on_hum');
+      entities.add('input_number.washroom_auto_dehum_off_hum');
+    }
+
+    const scanned = super._getWatchedEntities(cfg);
     if (Array.isArray(scanned)) {
       scanned.forEach(e => entities.add(e));
     }
-    return Array.from(entities);
+    return this._cacheWatchedEntities(cfg, Array.from(entities));
   }
 
   /**
@@ -213,8 +221,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
     const adjustAmount = direction * step;
 
     const currentTarget = parseFloat(climateState.attributes.temperature) || 21.0;
-    const minTemp = parseFloat(climateState.attributes.min_temp) || 5.0;
-    const maxTemp = parseFloat(climateState.attributes.max_temp) || 35.0;
+    const parsedMinTemp = parseFloat(climateState.attributes.min_temp);
+    const minTemp = Number.isFinite(parsedMinTemp) ? parsedMinTemp : 5.0;
+    const parsedMaxTemp = parseFloat(climateState.attributes.max_temp);
+    const maxTemp = Number.isFinite(parsedMaxTemp) ? parsedMaxTemp : 35.0;
 
     let newTemp = currentTarget + adjustAmount;
     newTemp = Math.max(minTemp, Math.min(maxTemp, newTemp));
@@ -256,6 +266,25 @@ class RadiatorControlCard extends HAControlThresholdBase {
       entity_id: this.config.select_entity,
       option: option
     });
+  }
+
+  _handleHeaderTap(ev) {
+    if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+    const cfg = this.config?.header_tap_action;
+    if (cfg) {
+      if (cfg.action === "none") return;
+      if (cfg.action === "fire-dom-event") {
+        this.dispatchEvent(new CustomEvent("ll-custom", { detail: cfg, bubbles: true, composed: true }));
+      } else {
+        this.dispatchEvent(new CustomEvent("hass-action", {
+          detail: { config: { entity: this.config.climate_entity, tap_action: cfg }, action: "tap" },
+          bubbles: true,
+          composed: true
+        }));
+      }
+      return;
+    }
+    this._handleAction({ action: "more-info" });
   }
 
   _selectHeatLevel(option) {
@@ -410,14 +439,16 @@ class RadiatorControlCard extends HAControlThresholdBase {
     let badgeColor = "var(--secondary-text-color)";
 
     const resolveTempColor = (tempVal) => {
-      const aLow = parseFloat(this.hass.states['input_number.washroom_temp_alert_low']?.state);
-      const wLow = parseFloat(this.hass.states['input_number.washroom_temp_warn_low']?.state);
-      const wHigh = parseFloat(this.hass.states['input_number.washroom_temp_warn_high']?.state);
-      const aHigh = parseFloat(this.hass.states['input_number.washroom_temp_alert_high']?.state);
-      if (Number.isFinite(aLow) && Number.isFinite(wLow) && Number.isFinite(wHigh) && Number.isFinite(aHigh)) {
-        if (tempVal < aLow || tempVal > aHigh) return "#ef4444";
-        if (tempVal < wLow || tempVal > wHigh) return "#f59e0b";
-        return "#10b981";
+      if (this.config.sensor_entity === 'sensor.sonoff_snzb_02d_temperature') {
+        const aLow = parseFloat(this.hass.states['input_number.washroom_temp_alert_low']?.state);
+        const wLow = parseFloat(this.hass.states['input_number.washroom_temp_warn_low']?.state);
+        const wHigh = parseFloat(this.hass.states['input_number.washroom_temp_warn_high']?.state);
+        const aHigh = parseFloat(this.hass.states['input_number.washroom_temp_alert_high']?.state);
+        if (Number.isFinite(aLow) && Number.isFinite(wLow) && Number.isFinite(wHigh) && Number.isFinite(aHigh)) {
+          if (tempVal < aLow || tempVal > aHigh) return "#ef4444";
+          if (tempVal < wLow || tempVal > wHigh) return "#f59e0b";
+          return "#10b981";
+        }
       }
       return this._getMatchedProperty(tempVal, this.config.temperature_thresholds, 'color');
     };
@@ -489,8 +520,10 @@ class RadiatorControlCard extends HAControlThresholdBase {
     const runTimeState = this.hass.states[dehumidifierRunTimeEntity];
     const thresholdState = this.hass.states[dehumidifierThresholdEntity];
 
-    const runTime = runTimeState ? parseFloat(runTimeState.state) : 0;
-    const threshold = thresholdState ? parseFloat(thresholdState.state) : 6;
+    const rawRunTime = runTimeState ? parseFloat(runTimeState.state) : 0;
+    const runTime = Number.isFinite(rawRunTime) ? Math.max(0, rawRunTime) : 0;
+    const rawThreshold = thresholdState ? parseFloat(thresholdState.state) : 6;
+    const threshold = Number.isFinite(rawThreshold) && rawThreshold > 0 ? rawThreshold : 6;
     const doorSensorEntity = this.config.door_sensor_entity;
     const isDoorOpen = doorSensorEntity ? this.hass.states[doorSensorEntity]?.state === 'on' : false;
 
@@ -500,7 +533,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
 
     const childLockEntity = this.config.child_lock_entity;
     const childLockState = childLockEntity ? this.hass.states[childLockEntity] : null;
-    const isChildLocked = childLockState?.state === 'on';
+    const isChildLocked = childLockState?.state === 'on' || childLockState?.state === 'locked';
 
     const powerEntity = this.config.power_entity;
     const powerState = powerEntity ? this.hass.states[powerEntity] : null;
@@ -540,7 +573,7 @@ class RadiatorControlCard extends HAControlThresholdBase {
         ${this.renderStyle('radiator-control-card.css')}
         <ha-card class="is-compact-tile ${compactTone}">
           <div class="compact-head">
-            <div class="compact-title" @click="${() => this._handleAction({ action: 'more-info' })}">
+            <div class="compact-title" @click="${(e) => this._handleHeaderTap(e)}">
               <ha-icon class="compact-ico ${activeMode === 'Dehumidify' ? 'spin' : activeMode === 'Heating' ? 'heating' : ''}" .icon="${compactIcon}"></ha-icon>
               <span>${this.config.name || 'Drying Climate'}</span>
             </div>
@@ -560,6 +593,14 @@ class RadiatorControlCard extends HAControlThresholdBase {
               ` : html`
                 <span class="compact-pill muted">Standby</span>
               `}
+              ${this.config.header_tap_action ? html`
+                <button type="button"
+                        class="compact-pill sky clickable"
+                        title="Configure Drying Climate automation limits"
+                        @click="${(e) => this._handleHeaderTap(e)}">
+                  <ha-icon icon="mdi:tune-variant"></ha-icon><span>Limits</span>
+                </button>
+              ` : ''}
             </div>
           </div>
 
@@ -595,7 +636,9 @@ class RadiatorControlCard extends HAControlThresholdBase {
                         @click="${() => !cm.disabled && this._selectOption(cm.name)}"
                         @contextmenu="${(e) => { e.preventDefault(); if (!cm.disabled) this._handleHold(cm.name); }}"
                         @touchstart="${() => { if (!cm.disabled) { clearTimeout(this._holdTimer); this._holdTimer = setTimeout(() => this._handleHold(cm.name), 1000); } }}"
-                        @touchend="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}">
+                        @touchend="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}"
+                        @touchcancel="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}"
+                        @touchmove="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}">
                   <ha-icon .icon="${cm.icon}"></ha-icon>
                   <span>${cm.label}</span>
                 </button>
@@ -611,11 +654,21 @@ class RadiatorControlCard extends HAControlThresholdBase {
       <ha-card class="${this.config.compact ? 'is-compact' : ''} ${this.config.flat ? 'is-flat' : ''}">
         <!-- Header Info -->
         <div class="header-container">
-          <div class="title-area" @click="${() => this._handleAction({ action: 'more-info' })}" style="cursor: pointer;">
+          <div class="title-area" @click="${(e) => this._handleHeaderTap(e)}" style="cursor: pointer;">
             <ha-icon class="title-icon ${isHeating ? 'heating' : ''}" icon="mdi:radiator"></ha-icon>
             <span>${this.config.name || "Radiator"}</span>
           </div>
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+            ${this.config.header_tap_action ? html`
+              <button type="button"
+                      class="temp-badge"
+                      style="color: #bae6fd; border-color: rgba(56, 189, 248, 0.5); background: rgba(56, 189, 248, 0.14); cursor: pointer; font-family: inherit;"
+                      title="Configure Drying Climate automation limits"
+                      @click="${(e) => this._handleHeaderTap(e)}">
+                <ha-icon icon="mdi:tune-variant"></ha-icon>
+                <span>Limits</span>
+              </button>
+            ` : ''}
             ${isTankFull ? html`
               <button type="button" class="temp-badge tank-full-badge" @click="${() => this._markTankEmptied()}" title="Tap when dehumidifier tank has been emptied">
                 <ha-icon icon="mdi:cup-water"></ha-icon>
@@ -729,7 +782,9 @@ class RadiatorControlCard extends HAControlThresholdBase {
                    @click="${() => !isDisabled && this._selectOption(mode.name)}"
                    @contextmenu="${(e) => { e.preventDefault(); if (!isDisabled) this._handleHold(mode.name); }}"
                    @touchstart="${() => { if (!isDisabled) { clearTimeout(this._holdTimer); this._holdTimer = setTimeout(() => this._handleHold(mode.name), 1000); } }}"
-                   @touchend="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}">
+                   @touchend="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}"
+                   @touchcancel="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}"
+                   @touchmove="${() => { clearTimeout(this._holdTimer); this._holdTimer = null; }}">
                 <ha-icon .icon="${mode.icon}"></ha-icon>
                 <span class="mode-label">${mode.label}</span>
               </div>
