@@ -1408,4 +1408,119 @@ describe("HA Controls Regression Suite", () => {
     assert.match(humJson, /Editing Humidity Limits/);
     assert.match(humJson, /Auto-Dehum Start/);
   });
+
+  it("FloorplanSvgCard v1.1.5 mode: 'tablet_quiet' unifies floor Tablet Audio & Quiet settings with House Quiet Period in Studio Slate style (without Kiosk Display controls)", () => {
+    const FloorplanCard = registry.get("floorplan-svg-card");
+    const fp = new FloorplanCard();
+    const calls = [];
+    const mockStates = {
+      "input_select.eg_tablet_audio_mode": { state: "Auto", attributes: {} },
+      "binary_sensor.eg_tablet_quiet_active": { state: "off", attributes: {} },
+      "input_boolean.eg_tablet_custom_quiet": { state: "off", attributes: {} },
+      "input_datetime.eg_tablet_quiet_start": { state: "00:00:00", attributes: {} },
+      "input_datetime.eg_tablet_quiet_end": { state: "00:00:00", attributes: {} },
+      "input_select.og1_tablet_audio_mode": { state: "Silent", attributes: {} },
+      "binary_sensor.og1_tablet_quiet_active": { state: "off", attributes: {} },
+      "input_boolean.og1_tablet_custom_quiet": { state: "off", attributes: {} },
+      "input_boolean.quiet_time_enabled": { state: "on", attributes: {} },
+      "binary_sensor.quiet_time_active": { state: "off", attributes: {} },
+      "input_datetime.quiet_time_start": { state: "22:00:00", attributes: {} },
+      "input_datetime.quiet_time_end": { state: "07:00:00", attributes: {} }
+    };
+    fp.hass = {
+      callService: (domain, service, data) => calls.push({ domain, service, data }),
+      states: mockStates
+    };
+    fp.setConfig({ mode: "tablet_quiet", floor: "EG" });
+
+    const renderedJson = JSON.stringify(fp.render());
+    assert.match(renderedJson, /EG Corridor Tablet \(Tab 20 WiFi\)/);
+    assert.doesNotMatch(renderedJson, /Kiosk Display/);
+    assert.match(renderedJson, /House Quiet Period/);
+    assert.match(renderedJson, /22:00/);
+    assert.match(renderedJson, /07:00/);
+
+    // Enabling Custom EG quiet hours while start/end are 00:00:00 seeds them from House Start/End (22:00 / 07:00)
+    fp._setTabletCustomQuiet("eg", true);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[0], { domain: "input_datetime", service: "set_datetime", data: { entity_id: "input_datetime.eg_tablet_quiet_start", time: "22:00:00" } });
+    assert.deepEqual(calls[1], { domain: "input_datetime", service: "set_datetime", data: { entity_id: "input_datetime.eg_tablet_quiet_end", time: "07:00:00" } });
+    assert.deepEqual(calls[2], { domain: "input_boolean", service: "turn_on", data: { entity_id: "input_boolean.eg_tablet_custom_quiet" } });
+
+    // Stepping House Quiet Start by +15m updates 22:00 -> 22:15
+    fp._stepQuietTime("input_datetime.quiet_time_start", "22:00", 15);
+    assert.deepEqual(calls[3], { domain: "input_datetime", service: "set_datetime", data: { entity_id: "input_datetime.quiet_time_start", time: "22:15:00" } });
+
+    // Safety Hub Audio Mode chip tracks the currently selected floor and opens that floor's Tablet & Quiet Period modal
+    const safetyCard = new FloorplanCard();
+    safetyCard.hass = { callService: () => {}, states: mockStates };
+    safetyCard.setConfig({ mode: "safety_hub", floor: "EG" });
+    assert.match(JSON.stringify(safetyCard.render()), /EG Audio/);
+    assert.match(JSON.stringify(safetyCard.render()), /Auto ↗/);
+
+    safetyCard._switchFloor("OG1");
+    const og1SafetyJson = JSON.stringify(safetyCard.render());
+    assert.match(og1SafetyJson, /OG1 Audio/);
+    assert.match(og1SafetyJson, /Silent ↗/);
+
+    safetyCard._tabletQuietFloor = safetyCard._floor;
+    safetyCard._tabletQuietModalOpen = true;
+    const safetyModalJson = JSON.stringify(safetyCard.render());
+    assert.match(safetyModalJson, /OG1 Tablet &amp; Quiet Period|OG1 Tablet & Quiet Period/);
+    assert.match(safetyModalJson, /OG1 Corridor Tablet/);
+  });
+
+  it("FloorplanSvgCard v1.1.5 mode: 'kiosk_control' renders Face Detection Limit (51%), Darkness Turn-Off Limit (30 luma) instead of Screensaver, Brightness, Charger, and Maintenance actions", () => {
+    const FloorplanCard = registry.get("floorplan-svg-card");
+    const kc = new FloorplanCard();
+    const calls = [];
+    const mockStates = {
+      "sensor.tab_20_wifi_battery": { state: "86", attributes: {} },
+      "sensor.tab_20_wifi_battery_temperature_2": { state: "32", attributes: {} },
+      "binary_sensor.tab_20_wifi_plugged_in": { state: "on", attributes: {} },
+      "sensor.tab_20_wifi_free_memory": { state: "1473.9", attributes: {} },
+      "sensor.tab_20_wifi_total_memory": { state: "3970.0", attributes: {} },
+      "switch.eg_tablet_power": { state: "on", attributes: {} },
+      "switch.tab_20_wifi_screen": { state: "on", attributes: {} },
+      "switch.tab_20_wifi_motion_detection": { state: "on", attributes: {} },
+      "switch.tab_20_wifi_kiosk_lock": { state: "off", attributes: {} },
+      "number.tab_20_wifi_screen_brightness": { state: "unknown", attributes: {} },
+      "number.tab_20_wifi_screen_off_timer": { state: "60", attributes: {} },
+      "input_boolean.eg_kiosk_face_detection": { state: "on", attributes: {} },
+      "input_boolean.eg_kiosk_darkness_screen_off": { state: "on", attributes: {} },
+      "input_number.eg_kiosk_face_confidence": { state: "51", attributes: { min: 10, max: 100 } },
+      "input_number.eg_kiosk_motion_sensitivity": { state: "60", attributes: { min: 10, max: 100 } },
+      "input_number.eg_kiosk_camera_fps": { state: "5", attributes: { min: 1, max: 15 } },
+      "input_number.eg_kiosk_darkness_limit": { state: "30", attributes: { min: 5, max: 150 } },
+      "input_number.eg_kiosk_media_volume": { state: "100", attributes: { min: 0, max: 100 } }
+    };
+    kc.hass = {
+      callService: (domain, service, data) => calls.push({ domain, service, data }),
+      states: mockStates
+    };
+    kc.setConfig({
+      mode: "kiosk_control",
+      floor: "EG",
+      kiosk_prefix: "tab_20_wifi",
+      kiosk_device_id: "6cbfc8af77af78fbd93a7ad74fec1ffb",
+      charger_entity: "switch.eg_tablet_power"
+    });
+
+    const json = JSON.stringify(kc.render());
+    assert.match(json, /Display &amp; Darkness Turn-Off|Display & Darkness Turn-Off/);
+    assert.match(json, /Face Limit/);
+    assert.match(json, /Eco Cam FPS/);
+    assert.match(json, /Media \/ TTS Vol/);
+    assert.match(json, /51%/);
+    assert.match(json, /60%/);
+    assert.match(json, /60s/);
+    assert.equal(json.includes("Darkness Limit"), true);
+    assert.equal(json.includes("Screensaver"), false, "Kiosk control popup must replace Screensaver with Darkness Turn-Off");
+
+    // Step Face Detection Limit +1% (51 -> 52) and Darkness Limit +5 (30 -> 35)
+    kc._stepHelperNumber("input_number.eg_kiosk_face_confidence", 51, 1, 10, 100);
+    kc._stepHelperNumber("input_number.eg_kiosk_darkness_limit", 30, 5, 5, 150);
+    assert.deepEqual(calls[0], { domain: "input_number", service: "set_value", data: { entity_id: "input_number.eg_kiosk_face_confidence", value: 52 } });
+    assert.deepEqual(calls[1], { domain: "input_number", service: "set_value", data: { entity_id: "input_number.eg_kiosk_darkness_limit", value: 35 } });
+  });
 });

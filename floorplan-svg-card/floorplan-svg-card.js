@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.5';
 
 /**
  * Pure single-path SVG icon definitions (24x24 viewBox, stroke-only) so room icons render
@@ -410,6 +410,8 @@ class FloorplanSvgCard extends HAControlBase {
       _climateFocus: { state: true },
       _climateModalZone: { state: true },
       _unlatchConfirmArmed: { state: true },
+      _tabletQuietFloor: { state: true },
+      _tabletQuietModalOpen: { state: true },
       _historySeries: { state: true }
     };
   }
@@ -425,6 +427,8 @@ class FloorplanSvgCard extends HAControlBase {
     this._climateModalZone = "";
     this._unlatchConfirmArmed = false;
     this._unlatchConfirmTimer = null;
+    this._tabletQuietFloor = "EG";
+    this._tabletQuietModalOpen = false;
     this._historySeries = null;
     this._historyFetchedAt = 0;
     this._historyInFlight = false;
@@ -522,6 +526,7 @@ class FloorplanSvgCard extends HAControlBase {
       this.toggleAttribute("safety-hub", isSafetyHub);
     }
     this._floor = this.config.floor;
+    this._tabletQuietFloor = this.config.floor;
     this._layer = this.config.default_layer || "all";
     this._climateFocus = this.config.climate_focus === "hum" ? "hum" : "temp";
     const fp = FLOOR_PLANS[this._floor];
@@ -599,6 +604,52 @@ class FloorplanSvgCard extends HAControlBase {
         this.config.camera_entity || "camera.main_entrance",
         this.config.talk_entity
       ].forEach(e => { if (e) ents.add(e); });
+    }
+    if (this.config?.mode === "kiosk_control") {
+      const kp = this.config.kiosk_prefix || "tab_20_wifi";
+      const flLow = String(this.config.floor || "EG").toLowerCase();
+      [
+        this.config.charger_entity || `switch.${flLow}_tablet_power`,
+        `sensor.${kp}_battery`,
+        `sensor.${kp}_battery_temperature_2`,
+        `binary_sensor.${kp}_plugged_in`,
+        `sensor.${kp}_free_memory`,
+        `sensor.${kp}_total_memory`,
+        `switch.${kp}_screen`,
+        `switch.${kp}_screensaver`,
+        `switch.${kp}_motion_detection`,
+        `switch.${kp}_kiosk_lock`,
+        `switch.${kp}_maintenance_mode`,
+        `number.${kp}_screen_brightness`,
+        `number.${kp}_screen_off_timer`,
+        `button.${kp}_load_start_url`,
+        `button.${kp}_clear_browser_cache`,
+        `button.${kp}_restart_browser`,
+        `button.${kp}_bring_to_foreground`,
+        `input_boolean.${flLow}_kiosk_face_detection`,
+        `input_boolean.${flLow}_kiosk_darkness_screen_off`,
+        `input_number.${flLow}_kiosk_face_confidence`,
+        `input_number.${flLow}_kiosk_motion_sensitivity`,
+        `input_number.${flLow}_kiosk_camera_fps`,
+        `input_number.${flLow}_kiosk_darkness_limit`,
+        `input_number.${flLow}_kiosk_media_volume`,
+        "binary_sensor.quiet_time_active"
+      ].forEach(e => ents.add(e));
+    }
+    if (this.config?.mode === "tablet_quiet" || this.config?.mode === "safety_hub" || this.config?.mode === "safety") {
+      [
+        "input_boolean.quiet_time_enabled",
+        "binary_sensor.quiet_time_active",
+        "input_datetime.quiet_time_start",
+        "input_datetime.quiet_time_end"
+      ].forEach(e => ents.add(e));
+      for (const fl of ["eg", "og1", "og2", "ug"]) {
+        ents.add(`input_select.${fl}_tablet_audio_mode`);
+        ents.add(`binary_sensor.${fl}_tablet_quiet_active`);
+        ents.add(`input_boolean.${fl}_tablet_custom_quiet`);
+        ents.add(`input_datetime.${fl}_tablet_quiet_start`);
+        ents.add(`input_datetime.${fl}_tablet_quiet_end`);
+      }
     }
     const addZoneWatched = (zk) => {
       const z = CLIMATE_ZONE_LIMITS[zk];
@@ -1769,12 +1820,25 @@ class FloorplanSvgCard extends HAControlBase {
 
     const mainDoorBat = parseFloat(states["sensor.main_door_battery"]?.state);
     const sideDoorBat = parseFloat(states["sensor.washroom_side_door_sensor_battery"]?.state);
-    const audioMode = this.config.audio_mode_entity ? states[this.config.audio_mode_entity]?.state : null;
-    const quietActive = this.config.quiet_entity ? states[this.config.quiet_entity]?.state === "on" : false;
-    const audioText = audioMode === "Silent" || audioMode === "Muted"
-      ? audioMode
-      : (quietActive ? "Auto Silent" : (audioMode || "Normal"));
-    const audioCls = (audioMode === "Silent" || audioMode === "Muted" || quietActive) ? "amber" : "ok";
+    const flLow = fl.toLowerCase();
+    const floorAudioObj = states[`input_select.${flLow}_tablet_audio_mode`];
+    const floorQuietObj = states[`binary_sensor.${flLow}_tablet_quiet_active`];
+    const audioMode = floorAudioObj?.state
+      || (this.config.audio_mode_entity ? states[this.config.audio_mode_entity]?.state : null)
+      || "Auto";
+    const quietActive = floorQuietObj
+      ? floorQuietObj.state === "on"
+      : (this.config.quiet_entity ? states[this.config.quiet_entity]?.state === "on" : false);
+    const audioText = audioMode === "Muted"
+      ? "Muted ↗"
+      : audioMode === "Silent"
+        ? "Silent ↗"
+        : (quietActive ? "Auto · Quiet ↗" : `${audioMode} ↗`);
+    const audioCls = (audioMode === "Muted" || quietActive)
+      ? "purple"
+      : audioMode === "Silent"
+        ? "amber"
+        : "ok";
 
     const xsenseBtnLabel = audit.alarmCount > 0
       ? `ALARM · ${audit.alarmCount} Active`
@@ -2026,10 +2090,13 @@ class FloorplanSvgCard extends HAControlBase {
                   <span class="sh-xs sh-mono">${audit.issueCount > 0 ? `${audit.issueCount} Issue!` : `Hub · ${audit.onlineCount}/17 ↗`}</span>
                 </button>
 
-                <div class="sh-chip-row ${audioCls}">
-                  <span class="sh-row sh-xs sh-bold sh-bright"><span class="sh-dot ${audioCls}"></span>Audio Mode</span>
+                <button type="button"
+                        class="sh-chip-row btn-chip ${audioCls}"
+                        title="Open ${fl} Tablet Audio &amp; Quiet Period settings"
+                        @click="${() => { this._tabletQuietFloor = fl; this._tabletQuietModalOpen = true; }}">
+                  <span class="sh-row sh-xs sh-bold sh-bright"><span class="sh-dot ${audioCls}"></span>${`${fl} Audio`}</span>
                   <span class="sh-xs sh-mono">${audioText}</span>
-                </div>
+                </button>
               </div>
             </section>
           </div>
@@ -2038,6 +2105,7 @@ class FloorplanSvgCard extends HAControlBase {
 
       ${this._renderXsenseModal(audit)}
       ${this._renderClimateModal()}
+      ${this._renderTabletQuietModal()}
     `;
   }
 
@@ -2336,6 +2404,762 @@ class FloorplanSvgCard extends HAControlBase {
     `;
   }
 
+  _parseQuietHM(rawVal, fallbackHM = "22:00") {
+    const fbParts = fallbackHM.split(":");
+    const fbH = parseInt(fbParts[0], 10) || 0;
+    const fbM = parseInt(fbParts[1], 10) || 0;
+    if (!rawVal || typeof rawVal !== "string" || !rawVal.includes(":")) {
+      return {
+        h: fbH,
+        m: fbM,
+        total: fbH * 60 + fbM,
+        text: `${String(fbH).padStart(2, "0")}:${String(fbM).padStart(2, "0")}`
+      };
+    }
+    const parts = rawVal.trim().split(":");
+    const h = Math.max(0, Math.min(23, parseInt(parts[0], 10) || 0));
+    const m = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 0));
+    return {
+      h,
+      m,
+      total: h * 60 + m,
+      text: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
+    };
+  }
+
+  _stepQuietTime(entityId, fallbackHM, deltaMinutes, partnerEntityId = "") {
+    if (!this.hass?.callService || !entityId) return;
+    const states = this.hass.states || {};
+    const raw = states[entityId]?.state;
+    const partnerRaw = partnerEntityId ? states[partnerEntityId]?.state : "";
+    const isUnsetZeroPair = raw === "00:00:00" && partnerRaw === "00:00:00";
+    const parsed = this._parseQuietHM(isUnsetZeroPair ? "" : raw, fallbackHM);
+    const nextTotal = ((parsed.total + deltaMinutes) % 1440 + 1440) % 1440;
+    const hh = String(Math.floor(nextTotal / 60)).padStart(2, "0");
+    const mm = String(nextTotal % 60).padStart(2, "0");
+    this.hass.callService("input_datetime", "set_datetime", {
+      entity_id: entityId,
+      time: `${hh}:${mm}:00`
+    });
+  }
+
+  _setTabletCustomQuiet(flLower, enableCustom) {
+    if (!this.hass?.callService) return;
+    const states = this.hass.states || {};
+    const customEnt = `input_boolean.${flLower}_tablet_custom_quiet`;
+    if (enableCustom) {
+      const sEnt = `input_datetime.${flLower}_tablet_quiet_start`;
+      const eEnt = `input_datetime.${flLower}_tablet_quiet_end`;
+      if (states[sEnt]?.state === "00:00:00" && states[eEnt]?.state === "00:00:00") {
+        const hs = this._parseQuietHM(states["input_datetime.quiet_time_start"]?.state, "22:00");
+        const he = this._parseQuietHM(states["input_datetime.quiet_time_end"]?.state, "07:00");
+        this.hass.callService("input_datetime", "set_datetime", { entity_id: sEnt, time: `${hs.text}:00` });
+        this.hass.callService("input_datetime", "set_datetime", { entity_id: eEnt, time: `${he.text}:00` });
+      }
+      this.hass.callService("input_boolean", "turn_on", { entity_id: customEnt });
+    } else {
+      this.hass.callService("input_boolean", "turn_off", { entity_id: customEnt });
+    }
+  }
+
+  _renderTabletQuietBody() {
+    const states = this.hass?.states || {};
+    const flKey = ["EG", "OG1", "OG2", "UG"].includes(this._tabletQuietFloor) ? this._tabletQuietFloor : "EG";
+    const flLow = flKey.toLowerCase();
+    const deviceTitleMap = {
+      EG: "EG Corridor Tablet (Tab 20 WiFi)",
+      OG1: "OG1 Corridor Tablet",
+      OG2: "OG2 Corridor Tablet",
+      UG: "UG Washroom Phone (Redmi 9)"
+    };
+
+    const modeEnt = `input_select.${flLow}_tablet_audio_mode`;
+    const activeEnt = `binary_sensor.${flLow}_tablet_quiet_active`;
+    const customEnt = `input_boolean.${flLow}_tablet_custom_quiet`;
+    const tabStartEnt = `input_datetime.${flLow}_tablet_quiet_start`;
+    const tabEndEnt = `input_datetime.${flLow}_tablet_quiet_end`;
+
+    const houseEnabledEnt = this.config.house_enabled_entity || "input_boolean.quiet_time_enabled";
+    const houseActiveEnt = this.config.house_active_entity || "binary_sensor.quiet_time_active";
+    const houseStartEnt = this.config.house_start_entity || "input_datetime.quiet_time_start";
+    const houseEndEnt = this.config.house_end_entity || "input_datetime.quiet_time_end";
+
+    const audioMode = states[modeEnt]?.state || "Auto";
+    const tabQuietActive = states[activeEnt]?.state === "on";
+    const useCustom = states[customEnt]?.state === "on";
+
+    const houseEnabled = states[houseEnabledEnt]?.state !== "off";
+    const houseActive = states[houseActiveEnt]?.state === "on";
+    const houseStart = this._parseQuietHM(states[houseStartEnt]?.state, "22:00");
+    const houseEnd = this._parseQuietHM(states[houseEndEnt]?.state, "07:00");
+
+    const rawTabStart = states[tabStartEnt]?.state;
+    const rawTabEnd = states[tabEndEnt]?.state;
+    const zeroUnset = rawTabStart === "00:00:00" && rawTabEnd === "00:00:00";
+    const tabStart = this._parseQuietHM(zeroUnset ? "" : rawTabStart, houseStart.text);
+    const tabEnd = this._parseQuietHM(zeroUnset ? "" : rawTabEnd, houseEnd.text);
+
+    const effStart = useCustom ? tabStart : houseStart;
+    const effEnd = useCustom ? tabEnd : houseEnd;
+    const effEnabled = useCustom ? true : houseEnabled;
+
+    // Build 24h quiet segments (percentages along 00:00..24:00)
+    const quietSegments = [];
+    if (effEnabled && effStart.total !== effEnd.total) {
+      if (effStart.total > effEnd.total) {
+        quietSegments.push({ left: 0, width: (effEnd.total / 1440) * 100 });
+        quietSegments.push({ left: (effStart.total / 1440) * 100, width: ((1440 - effStart.total) / 1440) * 100 });
+      } else {
+        quietSegments.push({ left: (effStart.total / 1440) * 100, width: ((effEnd.total - effStart.total) / 1440) * 100 });
+      }
+    }
+
+    const nowDt = new Date();
+    const nowMin = nowDt.getHours() * 60 + nowDt.getMinutes();
+    const nowPct = Math.max(2, Math.min(98, (nowMin / 1440) * 100));
+    const nowText = `${String(nowDt.getHours()).padStart(2, "0")}:${String(nowDt.getMinutes()).padStart(2, "0")}`;
+
+    let statusPillCls = "pill-ok";
+    let statusText = "Day · Normal Audio";
+    if (audioMode === "Muted") {
+      statusPillCls = "pill-purple";
+      statusText = "Muted · Emergency Only";
+    } else if (audioMode === "Silent") {
+      statusPillCls = "pill-amber";
+      statusText = "Silent · Warnings Only";
+    } else if (tabQuietActive) {
+      statusPillCls = "pill-purple";
+      statusText = `Quiet Active · ${effStart.text}–${effEnd.text}`;
+    }
+
+    const audioModes = [
+      { id: "Auto",   icon: "mdi:bell-outline",          sub: "Follows quiet hours",   tone: "ok" },
+      { id: "Silent", icon: "mdi:weather-night",         sub: "Warnings & emergency",  tone: "amber" },
+      { id: "Muted",  icon: "mdi:bell-off-outline",      sub: "Emergency alarms only", tone: "purple" }
+    ];
+
+    return html`
+      <div class="tq-popup">
+        <!-- 1. Current Dashboard Floor Tablet Audio & Schedule Card -->
+        <section class="tq-section accent-sky">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <div class="sh-row" style="gap: 8px;">
+              <span class="sh-medallion m-sky" style="width: 28px; height: 28px;">
+                <ha-icon icon="mdi:tablet-dashboard" style="--mdc-icon-size: 16px;"></ha-icon>
+              </span>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">${deviceTitleMap[flKey]}</div>
+                <div class="sh-xs sh-muted">${useCustom ? `Custom ${flKey} quiet schedule` : `Inherits House Quiet Period (${houseStart.text}–${houseEnd.text})`}</div>
+              </div>
+            </div>
+            <span class="sh-pill ${statusPillCls}">${statusText}</span>
+          </div>
+
+          <!-- 3-Mode Audio Routing Selector -->
+          <div class="tq-mode-grid">
+            ${audioModes.map(m => {
+              const active = audioMode === m.id;
+              return html`
+                <button type="button"
+                        class="tq-mode-btn ${active ? `active ${m.tone}` : ''}"
+                        @click="${() => this.hass?.callService?.('input_select', 'select_option', { entity_id: modeEnt, option: m.id })}">
+                  <span class="sh-row" style="gap: 6px;">
+                    <ha-icon icon="${m.icon}" style="--mdc-icon-size: 17px;"></ha-icon>
+                    <span class="sh-bold sh-bright" style="font-size: 12px;">${m.id}</span>
+                  </span>
+                  <span class="tq-mode-sub">${m.sub}</span>
+                </button>
+              `;
+            })}
+          </div>
+
+          <!-- Schedule Source Toggle + 24h Visual Quiet Window Track -->
+          <div class="tq-schedule-box">
+            <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+              <span class="sh-xs sh-bold sh-bright">
+                ${flKey} Quiet Window · ${effEnabled ? `${effStart.text} – ${effEnd.text}` : "Off"}
+              </span>
+              <div class="sh-segmented">
+                <button type="button"
+                        class="${!useCustom ? 'active' : ''}"
+                        @click="${() => this._setTabletCustomQuiet(flLow, false)}">
+                  House Default
+                </button>
+                <button type="button"
+                        class="${useCustom ? 'active' : ''}"
+                        @click="${() => this._setTabletCustomQuiet(flLow, true)}">
+                  Custom ${flKey}
+                </button>
+              </div>
+            </div>
+
+            <div class="tq-24h-track">
+              ${quietSegments.map(seg => html`
+                <div class="tq-24h-quiet" style="left: ${seg.left.toFixed(2)}%; width: ${seg.width.toFixed(2)}%;"></div>
+              `)}
+              <div class="tq-24h-now ${tabQuietActive ? 'quiet' : ''}" style="left: ${nowPct.toFixed(1)}%;">
+                <span>${nowText}</span>
+              </div>
+            </div>
+            <div class="tq-24h-ticks">
+              <span>00:00</span>
+              <span>06:00</span>
+              <span>12:00</span>
+              <span>18:00</span>
+              <span>24:00</span>
+            </div>
+
+            ${useCustom ? html`
+              <div class="cl-stepper-grid" style="margin-top: 2px;">
+                <div class="cl-stepper-card sky">
+                  <div class="sh-row-between">
+                    <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                      <ha-icon icon="mdi:clock-start" style="--mdc-icon-size: 14px;"></ha-icon>
+                      <span>${flKey} Quiet Start</span>
+                    </span>
+                    <span class="sh-xs sh-mono sh-muted">±15m</span>
+                  </div>
+                  <div class="cl-stepper-row">
+                    <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(tabStartEnt, houseStart.text, -15, tabEndEnt)}">
+                      <ha-icon icon="mdi:minus"></ha-icon>
+                    </button>
+                    <span class="cl-step-val">${tabStart.text}</span>
+                    <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(tabStartEnt, houseStart.text, 15, tabEndEnt)}">
+                      <ha-icon icon="mdi:plus"></ha-icon>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="cl-stepper-card sky">
+                  <div class="sh-row-between">
+                    <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                      <ha-icon icon="mdi:clock-end" style="--mdc-icon-size: 14px;"></ha-icon>
+                      <span>${flKey} Quiet End</span>
+                    </span>
+                    <span class="sh-xs sh-mono sh-muted">±15m</span>
+                  </div>
+                  <div class="cl-stepper-row">
+                    <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(tabEndEnt, houseEnd.text, -15, tabStartEnt)}">
+                      <ha-icon icon="mdi:minus"></ha-icon>
+                    </button>
+                    <span class="cl-step-val">${tabEnd.text}</span>
+                    <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(tabEndEnt, houseEnd.text, 15, tabStartEnt)}">
+                      <ha-icon icon="mdi:plus"></ha-icon>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        </section>
+
+        <!-- 2. Shared House Quiet Period + All-Floors Status Strip -->
+        <section class="tq-section accent-purple">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <div class="sh-row" style="gap: 7px;">
+              <ha-icon icon="mdi:home-clock-outline" style="--mdc-icon-size: 17px; color: #c084fc;"></ha-icon>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">House Quiet Period (Shared Schedule)</div>
+                <div class="sh-xs sh-muted">Controls default tablet quiet hours, door auto-lock &amp; deferred robot empty</div>
+              </div>
+            </div>
+            <div class="sh-row" style="gap: 6px;">
+              <span class="sh-pill ${!houseEnabled ? '' : houseActive ? 'pill-purple' : 'pill-ok'}">
+                ${!houseEnabled ? "Disabled" : houseActive ? "Active Now" : "Standby"}
+              </span>
+              <button type="button"
+                      class="sh-btn ${houseEnabled ? 'tq-toggle-on' : ''}"
+                      @click="${() => this.hass?.callService?.('input_boolean', 'toggle', { entity_id: houseEnabledEnt })}">
+                <ha-icon icon="${houseEnabled ? 'mdi:toggle-switch' : 'mdi:toggle-switch-off-outline'}"></ha-icon>
+                <span>${houseEnabled ? "Enabled" : "Off"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cl-stepper-grid">
+            <div class="cl-stepper-card purple">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="mdi:weather-night" style="--mdc-icon-size: 14px; color: #c084fc;"></ha-icon>
+                  <span>House Quiet Start</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">±15m</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(houseStartEnt, '22:00', -15)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${houseStart.text}</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(houseStartEnt, '22:00', 15)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="cl-stepper-card purple">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 5px;">
+                  <ha-icon icon="mdi:white-balance-sunny" style="--mdc-icon-size: 14px; color: #38bdf8;"></ha-icon>
+                  <span>House Quiet End</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">±15m</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(houseEndEnt, '07:00', -15)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${houseEnd.text}</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepQuietTime(houseEndEnt, '07:00', 15)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compact 4-Floor Status & Switcher Strip -->
+          <div class="tq-floors-strip">
+            ${["EG", "OG1", "OG2", "UG"].map(f => {
+              const low = f.toLowerCase();
+              const fMode = states[`input_select.${low}_tablet_audio_mode`]?.state || "Auto";
+              const fQuiet = states[`binary_sensor.${low}_tablet_quiet_active`]?.state === "on";
+              const fCustom = states[`input_boolean.${low}_tablet_custom_quiet`]?.state === "on";
+              const dotCls = fMode === "Muted" || fQuiet ? "purple" : fMode === "Silent" ? "amber" : "ok";
+              return html`
+                <button type="button"
+                        class="tq-floor-chip ${flKey === f ? 'selected' : ''}"
+                        title="Inspect ${f} tablet audio &amp; quiet settings"
+                        @click="${() => { this._tabletQuietFloor = f; this._watchedEntities = null; }}">
+                  <span class="sh-row" style="gap: 5px;">
+                    <span class="sh-dot ${dotCls}"></span>
+                    <span class="sh-bold sh-bright sh-xs">${f}</span>
+                  </span>
+                  <span class="sh-xs sh-mono sh-muted">${fMode}${fCustom ? " · Custom" : ""}</span>
+                </button>
+              `;
+            })}
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
+  _renderTabletQuietPopup() {
+    return html`
+      ${this.renderStyle("floorplan-svg-card.css")}
+      ${this._renderTabletQuietBody()}
+    `;
+  }
+
+  _renderTabletQuietModal() {
+    if (!this._tabletQuietModalOpen) return html``;
+    const flKey = ["EG", "OG1", "OG2", "UG"].includes(this._tabletQuietFloor) ? this._tabletQuietFloor : "EG";
+    return html`
+      <div class="xs-modal-scrim" @click="${(e) => { if (e.target === e.currentTarget) this._tabletQuietModalOpen = false; }}">
+        <div class="xs-modal-panel" style="max-width: 640px;">
+          <div class="sh-card-head">
+            <div class="sh-card-title" style="font-size: 14px;">
+              <span class="sh-medallion m-sky">
+                <ha-icon icon="mdi:tablet-dashboard"></ha-icon>
+              </span>
+              <span>${`${flKey} Tablet & Quiet Period`}</span>
+            </div>
+            <button type="button" class="sh-btn" @click="${() => { this._tabletQuietModalOpen = false; }}">✕</button>
+          </div>
+          ${this._renderTabletQuietBody()}
+        </div>
+      </div>
+    `;
+  }
+
+  _stepHelperNumber(entityId, fallbackVal, delta, minVal, maxVal) {
+    if (!this.hass?.callService || !entityId) return;
+    const stObj = this.hass.states?.[entityId];
+    const cur = parseFloat(stObj?.state);
+    const base = Number.isFinite(cur) ? cur : fallbackVal;
+    const lo = Number.isFinite(parseFloat(stObj?.attributes?.min)) ? parseFloat(stObj.attributes.min) : minVal;
+    const hi = Number.isFinite(parseFloat(stObj?.attributes?.max)) ? parseFloat(stObj.attributes.max) : maxVal;
+    const nextVal = Math.max(lo, Math.min(hi, Math.round(base + delta)));
+    const domain = entityId.startsWith("number.") ? "number" : "input_number";
+    this.hass.callService(domain, "set_value", {
+      entity_id: entityId,
+      value: nextVal
+    });
+  }
+
+  _stepKioskBrightness(entityId, deltaPct) {
+    if (!this.hass?.callService || !entityId) return;
+    const raw = parseFloat(this.hass.states?.[entityId]?.state);
+    const curPct = Number.isFinite(raw) ? Math.round((raw / 255) * 100) : 70;
+    const nextPct = Math.max(10, Math.min(100, Math.round((curPct + deltaPct) / 10) * 10));
+    const nextByte = Math.max(1, Math.min(255, Math.round((nextPct / 100) * 255)));
+    this.hass.callService("number", "set_value", {
+      entity_id: entityId,
+      value: nextByte
+    });
+  }
+
+  _renderKioskControlPopup() {
+    const states = this.hass?.states || {};
+    const flKey = String(this.config.floor || "EG").toUpperCase();
+    const flLow = flKey.toLowerCase();
+    const kp = this.config.kiosk_prefix || "tab_20_wifi";
+    const chargerEnt = this.config.charger_entity || `switch.${flLow}_tablet_power`;
+    const devId = this.config.kiosk_device_id || "";
+
+    const batVal = parseFloat(states[`sensor.${kp}_battery`]?.state);
+    const batTemp = parseFloat(states[`sensor.${kp}_battery_temperature_2`]?.state);
+    const plugged = states[`binary_sensor.${kp}_plugged_in`]?.state === "on";
+    const chargerOn = states[chargerEnt]?.state === "on";
+    const freeMb = parseFloat(states[`sensor.${kp}_free_memory`]?.state);
+    const totMb = parseFloat(states[`sensor.${kp}_total_memory`]?.state);
+
+    const screenEnt = `switch.${kp}_screen`;
+    const motionEnt = `switch.${kp}_motion_detection`;
+    const lockEnt = `switch.${kp}_kiosk_lock`;
+    const brightEnt = `number.${kp}_screen_brightness`;
+    const idleOffEnt = `number.${kp}_screen_off_timer`;
+
+    const faceOnEnt = `input_boolean.${flLow}_kiosk_face_detection`;
+    const darkOffEnt = `input_boolean.${flLow}_kiosk_darkness_screen_off`;
+    const faceConfEnt = `input_number.${flLow}_kiosk_face_confidence`;
+    const motionSensEnt = `input_number.${flLow}_kiosk_motion_sensitivity`;
+    const camFpsEnt = `input_number.${flLow}_kiosk_camera_fps`;
+    const darkLimEnt = `input_number.${flLow}_kiosk_darkness_limit`;
+    const volEnt = `input_number.${flLow}_kiosk_media_volume`;
+
+    const screenOn = states[screenEnt]?.state !== "off";
+    const motionOn = states[motionEnt]?.state !== "off";
+    const kioskLocked = states[lockEnt]?.state === "on";
+    const faceOn = states[faceOnEnt] ? states[faceOnEnt].state === "on" : true;
+    const darkOffOn = states[darkOffEnt] ? states[darkOffEnt].state === "on" : true;
+    const quietNow = states["binary_sensor.quiet_time_active"]?.state === "on";
+
+    const rawFaceConf = parseFloat(states[faceConfEnt]?.state);
+    const faceConf = Number.isFinite(rawFaceConf) ? Math.round(rawFaceConf) : 51;
+    const rawMotionSens = parseFloat(states[motionSensEnt]?.state);
+    const motionSens = Number.isFinite(rawMotionSens) ? Math.round(rawMotionSens) : 60;
+    const rawCamFps = parseFloat(states[camFpsEnt]?.state);
+    const camFps = Number.isFinite(rawCamFps) ? Math.round(rawCamFps) : 5;
+    const rawDarkLim = parseFloat(states[darkLimEnt]?.state);
+    const darkLim = Number.isFinite(rawDarkLim) ? Math.round(rawDarkLim) : 30;
+    const rawVol = parseFloat(states[volEnt]?.state);
+    const mediaVol = Number.isFinite(rawVol) ? Math.round(rawVol) : 100;
+
+    const rawBright = parseFloat(states[brightEnt]?.state);
+    const hasManualBright = Number.isFinite(rawBright);
+    const brightPct = hasManualBright ? Math.round((rawBright / 255) * 100) : null;
+
+    const rawIdleOff = parseFloat(states[idleOffEnt]?.state);
+    const idleOffSec = Number.isFinite(rawIdleOff) ? Math.round(rawIdleOff) : 0;
+
+    const ramText = Number.isFinite(freeMb) && Number.isFinite(totMb) && totMb > 0
+      ? `${(freeMb / 1024).toFixed(1)} / ${(totMb / 1024).toFixed(1)} GB free`
+      : (Number.isFinite(freeMb) ? `${Math.round(freeMb)} MB free` : "RAM OK");
+
+    return html`
+      ${this.renderStyle("floorplan-svg-card.css")}
+      <div class="kc-popup">
+        <!-- 1. Power, Battery & Smart Charger Health Bar -->
+        <section class="tq-section accent-sky" style="padding: 8px 11px;">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 8px;">
+            <div class="sh-row" style="gap: 8px;">
+              <span class="sh-medallion ${!isNaN(batVal) && batVal <= 20 ? 'm-danger' : chargerOn ? 'm-amber' : 'm-sky'}" style="width: 30px; height: 30px;">
+                <ha-icon icon="${chargerOn ? 'mdi:battery-charging-high' : 'mdi:tablet-dashboard'}" style="--mdc-icon-size: 17px;"></ha-icon>
+              </span>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">${flKey} Wall Kiosk · Tab 20 WiFi</div>
+                <div class="sh-xs sh-mono sh-muted">
+                  ${Number.isFinite(batVal) ? `${Math.round(batVal)}%` : "—"}${Number.isFinite(batTemp) ? ` · ${Math.round(batTemp)}°C` : ""} · ${ramText}
+                </div>
+              </div>
+            </div>
+
+            <div class="sh-row" style="gap: 6px;">
+              <span class="sh-pill ${plugged ? 'pill-amber' : 'pill-sky'}">${plugged ? "AC Plugged" : "On Battery"}</span>
+              <button type="button"
+                      class="sh-btn ${chargerOn ? 'kc-btn-amber' : ''}"
+                      title="Toggle smart charger socket (auto-managed 21%–80%)"
+                      @click="${() => this.hass?.callService?.('switch', 'toggle', { entity_id: chargerEnt })}">
+                <ha-icon icon="${chargerOn ? 'mdi:power-plug' : 'mdi:power-plug-off'}"></ha-icon>
+                <span>Charger: ${chargerOn ? "ON" : "OFF"}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Display Power, Brightness & Darkness Turn-Off -->
+        <section class="tq-section accent-teal">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <div class="sh-row" style="gap: 7px;">
+              <ha-icon icon="mdi:brightness-6" style="--mdc-icon-size: 17px; color: #14b8a6;"></ha-icon>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">Display &amp; Darkness Turn-Off</div>
+                <div class="sh-xs sh-muted">Turns display completely off when ambient light drops below limit</div>
+              </div>
+            </div>
+
+            <div class="sh-row" style="gap: 6px;">
+              <button type="button"
+                      class="sh-btn ${screenOn ? 'kc-btn-ok' : ''}"
+                      @click="${() => this.hass?.callService?.('switch', 'toggle', { entity_id: screenEnt })}">
+                <ha-icon icon="${screenOn ? 'mdi:monitor' : 'mdi:monitor-off'}"></ha-icon>
+                <span>Screen: ${screenOn ? "ON" : "OFF"}</span>
+              </button>
+              <button type="button"
+                      class="sh-btn ${darkOffOn ? 'tq-toggle-on' : ''}"
+                      @click="${() => this.hass?.callService?.('input_boolean', 'toggle', { entity_id: darkOffEnt })}">
+                <ha-icon icon="${darkOffOn ? 'mdi:weather-night' : 'mdi:sleep-off'}"></ha-icon>
+                <span>Darkness Off: ${darkOffOn ? "ON" : "OFF"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cl-stepper-grid">
+            <!-- Darkness Turn-Off Limit -->
+            <div class="cl-stepper-card purple">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:brightness-4" style="--mdc-icon-size: 14px; color: #c084fc;"></ha-icon>
+                  <span>Darkness Limit</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">&lt; ${darkLim} off</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(darkLimEnt, 30, -5, 5, 150)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${darkLim} <small class="kc-unit">luma</small></span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(darkLimEnt, 30, 5, 5, 150)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Idle Screen-Off Timer (Daylight Eco Sleep) -->
+            <div class="cl-stepper-card ok">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:timer-off-outline" style="--mdc-icon-size: 14px; color: #10b981;"></ha-icon>
+                  <span>Idle Off Timer</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">Daylight sleep</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(idleOffEnt, 60, -15, 0, 600)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${idleOffSec > 0 ? `${idleOffSec}s` : "Off"}</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(idleOffEnt, 60, 15, 0, 600)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Active Screen Brightness -->
+            <div class="cl-stepper-card sky">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:brightness-7" style="--mdc-icon-size: 14px; color: #38bdf8;"></ha-icon>
+                  <span>Brightness</span>
+                </span>
+                ${devId && hasManualBright ? html`
+                  <button type="button"
+                          class="kc-inline-chip"
+                          @click="${() => this.hass?.callService?.('fully_kiosk', 'set_config', { device_id: devId, key: 'screenBrightness', value: '' })}">
+                    Auto
+                  </button>
+                ` : html`<span class="sh-xs sh-mono sh-muted">${hasManualBright ? "Manual" : "System"}</span>`}
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepKioskBrightness(brightEnt, -10)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${brightPct !== null ? `${brightPct}%` : "Auto"}</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepKioskBrightness(brightEnt, 10)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Media & TTS Announcement Volume -->
+            <div class="cl-stepper-card amber">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="${mediaVol === 0 ? 'mdi:volume-off' : 'mdi:volume-high'}" style="--mdc-icon-size: 14px; color: #f59e0b;"></ha-icon>
+                  <span>Media / TTS Vol</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">Voice ±10%</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(volEnt, 100, -10, 0, 100)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${mediaVol}%</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(volEnt, 100, 10, 0, 100)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Camera Wake & Face Detection Limits -->
+        <section class="tq-section accent-sky">
+          <div class="sh-row-between" style="flex-wrap: wrap; gap: 6px;">
+            <div class="sh-row" style="gap: 7px;">
+              <ha-icon icon="mdi:face-recognition" style="--mdc-icon-size: 17px; color: #38bdf8;"></ha-icon>
+              <div>
+                <div class="sh-bold sh-bright sh-sm">Camera Wake &amp; Face Detection</div>
+                <div class="sh-xs sh-muted">Wakes display when a face meets the detection confidence threshold</div>
+              </div>
+            </div>
+
+            <div class="sh-row" style="gap: 6px;">
+              <button type="button"
+                      class="sh-btn ${motionOn ? 'kc-btn-ok' : ''}"
+                      @click="${() => this.hass?.callService?.('switch', 'toggle', { entity_id: motionEnt })}">
+                <ha-icon icon="mdi:camera-outline"></ha-icon>
+                <span>Camera Wake: ${motionOn ? "ON" : "OFF"}</span>
+              </button>
+              <button type="button"
+                      class="sh-btn ${faceOn ? 'kc-btn-sky' : ''}"
+                      @click="${() => this.hass?.callService?.('input_boolean', 'toggle', { entity_id: faceOnEnt })}">
+                <ha-icon icon="mdi:face-recognition"></ha-icon>
+                <span>Faces Only: ${faceOn ? "ON" : "OFF"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="kc-grid-3">
+            <!-- Face Detection Confidence Limit (Current: 51%) -->
+            <div class="cl-stepper-card sky">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:face-recognition" style="--mdc-icon-size: 14px; color: #38bdf8;"></ha-icon>
+                  <span>Face Limit</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">Min size</span>
+              </div>
+              <div class="cl-stepper-row">
+                <div class="sh-row" style="gap: 2px;">
+                  <button type="button" class="cl-step-btn kc-dual-btn" @click="${() => this._stepHelperNumber(faceConfEnt, 51, -5, 10, 100)}">-5</button>
+                  <button type="button" class="cl-step-btn" style="width: 25px;" @click="${() => this._stepHelperNumber(faceConfEnt, 51, -1, 10, 100)}">
+                    <ha-icon icon="mdi:minus"></ha-icon>
+                  </button>
+                </div>
+                <span class="cl-step-val">${faceConf}%</span>
+                <div class="sh-row" style="gap: 2px;">
+                  <button type="button" class="cl-step-btn" style="width: 25px;" @click="${() => this._stepHelperNumber(faceConfEnt, 51, 1, 10, 100)}">
+                    <ha-icon icon="mdi:plus"></ha-icon>
+                  </button>
+                  <button type="button" class="cl-step-btn kc-dual-btn" @click="${() => this._stepHelperNumber(faceConfEnt, 51, 5, 10, 100)}">+5</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Camera Motion Sensitivity (Current: 60%) -->
+            <div class="cl-stepper-card ok">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:motion-sensor" style="--mdc-icon-size: 14px; color: #10b981;"></ha-icon>
+                  <span>Sensitivity</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">±5%</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(motionSensEnt, 60, -5, 10, 100)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${motionSens}%</span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(motionSensEnt, 60, 5, 10, 100)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Eco Camera Scan Rate (Default 5 FPS / Auto 2 FPS in Quiet Hours) -->
+            <div class="cl-stepper-card purple">
+              <div class="sh-row-between">
+                <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 4px;">
+                  <ha-icon icon="mdi:speedometer-slow" style="--mdc-icon-size: 14px; color: #c084fc;"></ha-icon>
+                  <span>Eco Cam FPS</span>
+                </span>
+                <span class="sh-xs sh-mono sh-muted">${quietNow ? `Now ${Math.min(2, camFps)} fps` : "2 in Quiet"}</span>
+              </div>
+              <div class="cl-stepper-row">
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(camFpsEnt, 5, -1, 1, 15)}">
+                  <ha-icon icon="mdi:minus"></ha-icon>
+                </button>
+                <span class="cl-step-val">${camFps} <small class="kc-unit">fps</small></span>
+                <button type="button" class="cl-step-btn" @click="${() => this._stepHelperNumber(camFpsEnt, 5, 1, 1, 15)}">
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Browser & Kiosk Maintenance Actions -->
+        <section class="tq-section accent-purple">
+          <div class="sh-row-between">
+            <span class="sh-row sh-xs sh-bold sh-bright" style="gap: 6px;">
+              <ha-icon icon="mdi:cog-sync-outline" style="--mdc-icon-size: 15px; color: #c084fc;"></ha-icon>
+              <span>Browser &amp; Kiosk Maintenance (Auto Nightly 03:30)</span>
+            </span>
+            <button type="button"
+                    class="sh-btn"
+                    style="padding: 2px 8px; font-size: 10px;"
+                    @click="${() => this.hass?.callService?.('button', 'press', { entity_id: `button.${kp}_bring_to_foreground` })}">
+              <ha-icon icon="mdi:arrange-bring-to-front"></ha-icon>
+              <span>Foreground</span>
+            </button>
+          </div>
+
+          <div class="tq-kiosk-grid">
+            <button type="button"
+                    class="sh-tile btn-tile t-sky"
+                    style="padding: 7px 6px; gap: 3px;"
+                    @click="${() => this.hass?.callService?.('button', 'press', { entity_id: `button.${kp}_load_start_url` })}">
+              <ha-icon icon="mdi:reload" style="--mdc-icon-size: 17px;"></ha-icon>
+              <span class="sh-xs sh-bold sh-bright">Reload UI</span>
+              <span class="sh-xs sh-mono sh-muted">Start URL</span>
+            </button>
+
+            <button type="button"
+                    class="sh-tile btn-tile t-teal"
+                    style="padding: 7px 6px; gap: 3px;"
+                    @click="${() => {
+                      this.hass?.callService?.('button', 'press', { entity_id: `button.${kp}_clear_browser_cache` });
+                      this.hass?.callService?.('button', 'press', { entity_id: `button.${kp}_load_start_url` });
+                    }}">
+              <ha-icon icon="mdi:cached" style="--mdc-icon-size: 17px;"></ha-icon>
+              <span class="sh-xs sh-bold sh-bright">Clear Cache</span>
+              <span class="sh-xs sh-mono sh-muted">Cache + Reload</span>
+            </button>
+
+            <button type="button"
+                    class="sh-tile btn-tile t-amber"
+                    style="padding: 7px 6px; gap: 3px;"
+                    @click="${() => this.hass?.callService?.('button', 'press', { entity_id: `button.${kp}_restart_browser` })}">
+              <ha-icon icon="mdi:restart" style="--mdc-icon-size: 17px;"></ha-icon>
+              <span class="sh-xs sh-bold sh-bright">Restart App</span>
+              <span class="sh-xs sh-mono sh-muted">Fully Browser</span>
+            </button>
+
+            <button type="button"
+                    class="sh-tile btn-tile ${kioskLocked ? 't-purple' : ''}"
+                    style="padding: 7px 6px; gap: 3px;"
+                    @click="${() => this.hass?.callService?.('switch', 'toggle', { entity_id: lockEnt })}">
+              <ha-icon icon="${kioskLocked ? 'mdi:lock' : 'mdi:lock-open-variant-outline'}" style="--mdc-icon-size: 17px;"></ha-icon>
+              <span class="sh-xs sh-bold sh-bright">Kiosk Lock</span>
+              <span class="sh-xs sh-mono sh-muted">${kioskLocked ? "Locked" : "Unlocked"}</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
   _renderDoorCameraPopup() {
     const states = this.hass?.states || {};
     const doorId = this.config.door_entity || "sensor.main_door_combined_state";
@@ -2498,6 +3322,8 @@ class FloorplanSvgCard extends HAControlBase {
     if (this.config.mode === "safety_hub") return this._renderSafetyHub();
     if (this.config.mode === "door_camera") return this._renderDoorCameraPopup();
     if (this.config.mode === "climate_limits") return this._renderClimateLimitsPopup();
+    if (this.config.mode === "tablet_quiet") return this._renderTabletQuietPopup();
+    if (this.config.mode === "kiosk_control") return this._renderKioskControlPopup();
     const fp = FLOOR_PLANS[this._floor] || FLOOR_PLANS.EG;
     const raining = this._isRaining();
     const mode = this.config.mode;
@@ -2608,6 +3434,7 @@ class FloorplanSvgCard extends HAControlBase {
       </ha-card>
       ${mode === "safety" ? this._renderXsenseModal(this._getXsenseAudit()) : ''}
       ${mode === "safety" ? this._renderClimateModal() : ''}
+      ${mode === "safety" ? this._renderTabletQuietModal() : ''}
     `;
   }
 }

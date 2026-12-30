@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.0";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.4';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.5';
 
 const KNOWN_KEYS = [
   "title", "mode", "floor", "default_layer", "show_floor_switcher",
@@ -11,6 +11,9 @@ const KNOWN_KEYS = [
   "audio_mode_entity", "quiet_entity", "sbs50_socket_entity",
   "door_entity", "door_battery_entity", "camera_entity", "lock_script", "open_script", "talk_entity",
   "climate_zone", "climate_focus",
+  "tablet_quiet_entity", "custom_quiet_entity", "tablet_start_entity", "tablet_end_entity",
+  "house_enabled_entity", "house_active_entity", "house_start_entity", "house_end_entity",
+  "kiosk_prefix", "kiosk_device_id", "charger_entity",
   "disabled_rooms", "room_map", "marker_entities", "climate_entities"
 ];
 
@@ -69,7 +72,7 @@ class FloorplanSvgCardEditor extends HAControlBase {
   _schema() {
     return [
       { name: "title", label: "Title", selector: { text: {} } },
-      { name: "mode", label: "Mode", selector: { select: { options: ["robot", "safety", "safety_hub", "climate", "climate_limits", "door_camera"] } } },
+      { name: "mode", label: "Mode", selector: { select: { options: ["robot", "safety", "safety_hub", "climate", "climate_limits", "door_camera", "tablet_quiet", "kiosk_control"] } } },
       { name: "floor", label: "Floor", selector: { select: { options: ["EG", "OG1", "OG2", "UG"] } } },
       { name: "default_layer", label: "Default Safety Layer", selector: { select: { options: ["all", "safety", "openings", "climate"] } } },
       { name: "show_floor_switcher", label: "Show Floor Switcher", selector: { boolean: {} } },
