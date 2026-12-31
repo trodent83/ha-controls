@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.8';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.9';
 
 const KNOWN_KEYS = [
   "title", "mode", "floor", "default_layer", "show_floor_switcher",

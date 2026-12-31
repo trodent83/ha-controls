@@ -1919,4 +1919,60 @@ describe("HA Controls Regression Suite", () => {
     const malformedModel = new CalendarEventModel({}, "calendar.test");
     assert.equal(malformedModel.isAllDay, true);
   });
+
+  it("FloorplanSvgCard v1.1.9 mode: 'kiosk_control' applies optimistic updates for polled brightness and idle off timer", () => {
+    const FpCard = registry.get("floorplan-svg-card");
+    const card = new FpCard();
+    const calls = [];
+    card.hass = {
+      callService: (d, s, data) => calls.push({ d, s, data }),
+      states: {
+        "number.tab_20_wifi_screen_brightness": { state: "204", attributes: { min: 0, max: 255 } },
+        "number.tab_20_wifi_screen_off_timer": { state: "60", attributes: { min: 0, max: 600 } },
+        "sensor.tab_20_wifi_battery": { state: "65" },
+        "binary_sensor.tab_20_wifi_plugged_in": { state: "on" }
+      }
+    };
+    card.setConfig({
+      mode: "kiosk_control",
+      floor: "EG",
+      kiosk_prefix: "tab_20_wifi",
+      kiosk_device_id: "dev-kiosk-1"
+    });
+
+    // Two consecutive brightness steps while HA polled state stays stale at 204 (80%)
+    card._stepKioskBrightness("number.tab_20_wifi_screen_brightness", -10);
+    assert.equal(calls[0].data.value, 179, "First tap steps 80% -> 70% (179)");
+    assert.equal(card._getEffectiveNumber("number.tab_20_wifi_screen_brightness"), 179);
+    card._stepKioskBrightness("number.tab_20_wifi_screen_brightness", -10);
+    assert.equal(calls[1].data.value, 153, "Second tap steps 70% -> 60% (153) immediately");
+    assert.match(JSON.stringify(card.render()), /60%/);
+
+    // Two consecutive idle off timer steps while HA polled state stays stale at 60s
+    card._stepHelperNumber("number.tab_20_wifi_screen_off_timer", 60, -15, 0, 600);
+    assert.equal(calls[2].data.value, 45);
+    card._stepHelperNumber("number.tab_20_wifi_screen_off_timer", 60, -15, 0, 600);
+    assert.equal(calls[3].data.value, 30);
+    assert.match(JSON.stringify(card.render()), /30s/);
+
+    // Setting Auto renders Auto immediately and live poll update takes over cleanly
+    card._setOptimisticNumber("number.tab_20_wifi_screen_brightness", null);
+    assert.equal(Number.isNaN(card._getEffectiveNumber("number.tab_20_wifi_screen_brightness")), true);
+    assert.match(JSON.stringify(card.render()), /Auto/);
+
+    // Simulate live poll catching up for idle timer
+    card.hass = {
+      ...card.hass,
+      states: {
+        ...card.hass.states,
+        "number.tab_20_wifi_screen_off_timer": { state: "30", attributes: { min: 0, max: 600 } }
+      }
+    };
+    assert.equal(card._getEffectiveNumber("number.tab_20_wifi_screen_off_timer"), 30);
+
+    // Disconnecting clears all pending optimistic timers cleanly
+    assert.ok(card._optimisticTimers.size > 0);
+    card.disconnectedCallback();
+    assert.equal(card._optimisticTimers.size, 0);
+  });
 });

@@ -1,6 +1,6 @@
 import { HAControlBase, html } from "../ha-control-base.js?v=0.8.1";
 
-const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.8';
+const VERSION = new URL(import.meta.url).searchParams.get('v') || '1.1.9';
 
 const TIMELINE_HISTORY_CACHE = new WeakMap();
 const TIMELINE_CACHE_TTL_MS = 45000;
@@ -348,7 +348,8 @@ class FloorplanSvgCard extends HAControlBase {
       _unlatchConfirmArmed: { state: true },
       _tabletQuietFloor: { state: true },
       _tabletQuietModalOpen: { state: true },
-      _historySeries: { state: true }
+      _historySeries: { state: true },
+      _optimisticNumbers: { state: true }
     };
   }
 
@@ -369,6 +370,8 @@ class FloorplanSvgCard extends HAControlBase {
     this._historyFetchedAt = 0;
     this._historyInFlight = false;
     this._lastTimelineSig = "";
+    this._optimisticNumbers = {};
+    this._optimisticTimers = new Map();
   }
 
   get translationPath() {
@@ -382,6 +385,12 @@ class FloorplanSvgCard extends HAControlBase {
 
   disconnectedCallback() {
     this._clearUnlatchConfirm();
+    if (this._optimisticTimers) {
+      for (const timer of this._optimisticTimers.values()) {
+        clearTimeout(timer);
+      }
+      this._optimisticTimers.clear();
+    }
     super.disconnectedCallback();
   }
 
@@ -2788,15 +2797,65 @@ class FloorplanSvgCard extends HAControlBase {
     `;
   }
 
+  _setOptimisticNumber(entityId, value, ttlMs = 35000) {
+    if (!entityId) return;
+    if (!this._optimisticNumbers) this._optimisticNumbers = {};
+    if (!this._optimisticTimers) this._optimisticTimers = new Map();
+    const prevTimer = this._optimisticTimers.get(entityId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      this._optimisticTimers.delete(entityId);
+    }
+    const entry = {
+      value,
+      baselineState: this.hass?.states?.[entityId]?.state,
+      expiresAt: Date.now() + ttlMs
+    };
+    this._optimisticNumbers = { ...this._optimisticNumbers, [entityId]: entry };
+    const timer = setTimeout(() => {
+      this._optimisticTimers.delete(entityId);
+      if (this._optimisticNumbers && entityId in this._optimisticNumbers) {
+        const next = { ...this._optimisticNumbers };
+        delete next[entityId];
+        this._optimisticNumbers = next;
+      }
+    }, ttlMs);
+    this._optimisticTimers.set(entityId, timer);
+  }
+
+  _getEffectiveNumber(entityId) {
+    const liveRaw = this.hass?.states?.[entityId]?.state;
+    const entry = this._optimisticNumbers?.[entityId];
+    if (entry && Date.now() < entry.expiresAt) {
+      if (liveRaw !== entry.baselineState) {
+        if (
+          entry.value === null &&
+          (liveRaw === undefined || liveRaw === "" || liveRaw === "unknown" || liveRaw === "unavailable")
+        ) {
+          return NaN;
+        }
+        const liveParsed = parseFloat(liveRaw);
+        if (entry.value !== null && Number.isFinite(liveParsed) && Math.abs(liveParsed - entry.value) <= 1) {
+          return liveParsed;
+        }
+      }
+      return entry.value === null ? NaN : entry.value;
+    }
+    return parseFloat(liveRaw);
+  }
+
   _stepHelperNumber(entityId, fallbackVal, delta, minVal, maxVal) {
     if (!this.hass?.callService || !entityId) return;
     const stObj = this.hass.states?.[entityId];
-    const cur = parseFloat(stObj?.state);
+    const cur = this._getEffectiveNumber(entityId);
     const base = Number.isFinite(cur) ? cur : fallbackVal;
     const lo = Number.isFinite(parseFloat(stObj?.attributes?.min)) ? parseFloat(stObj.attributes.min) : minVal;
     const hi = Number.isFinite(parseFloat(stObj?.attributes?.max)) ? parseFloat(stObj.attributes.max) : maxVal;
     const nextVal = Math.max(lo, Math.min(hi, Math.round(base + delta)));
     const domain = entityId.startsWith("number.") ? "number" : "input_number";
+    if (entityId.startsWith("number.")) {
+      this._setOptimisticNumber(entityId, nextVal);
+    }
     this.hass.callService(domain, "set_value", {
       entity_id: entityId,
       value: nextVal
@@ -2807,10 +2866,11 @@ class FloorplanSvgCard extends HAControlBase {
     if (!this.hass?.callService || !entityId) return;
     const stObj = this.hass.states?.[entityId];
     const maxBri = parseFloat(stObj?.attributes?.max) || 255;
-    const raw = parseFloat(stObj?.state);
+    const raw = this._getEffectiveNumber(entityId);
     const curPct = Number.isFinite(raw) ? Math.round((raw / maxBri) * 100) : 70;
     const nextPct = Math.max(10, Math.min(100, Math.round((curPct + deltaPct) / 10) * 10));
     const nextByte = Math.max(1, Math.min(maxBri, Math.round((nextPct / 100) * maxBri)));
+    this._setOptimisticNumber(entityId, nextByte);
     this.hass.callService("number", "set_value", {
       entity_id: entityId,
       value: nextByte
@@ -2864,12 +2924,12 @@ class FloorplanSvgCard extends HAControlBase {
     const rawVol = parseFloat(states[volEnt]?.state);
     const mediaVol = Number.isFinite(rawVol) ? Math.round(rawVol) : 100;
 
-    const rawBright = parseFloat(states[brightEnt]?.state);
+    const rawBright = this._getEffectiveNumber(brightEnt);
     const maxBri = parseFloat(states[brightEnt]?.attributes?.max) || 255;
     const hasManualBright = Number.isFinite(rawBright);
     const brightPct = hasManualBright ? Math.round((rawBright / maxBri) * 100) : null;
 
-    const rawIdleOff = parseFloat(states[idleOffEnt]?.state);
+    const rawIdleOff = this._getEffectiveNumber(idleOffEnt);
     const idleOffSec = Number.isFinite(rawIdleOff) ? Math.round(rawIdleOff) : 0;
 
     const ramText = Number.isFinite(freeMb) && Number.isFinite(totMb) && totMb > 0
@@ -2986,7 +3046,7 @@ class FloorplanSvgCard extends HAControlBase {
                 ${devId && hasManualBright ? html`
                   <button type="button"
                           class="kc-inline-chip"
-                          @click="${() => this.hass?.callService?.('fully_kiosk', 'set_config', { device_id: devId, key: 'screenBrightness', value: '' })}">
+                          @click="${() => { this._setOptimisticNumber(brightEnt, null); this.hass?.callService?.('fully_kiosk', 'set_config', { device_id: devId, key: 'screenBrightness', value: '' }); }}">
                     Auto
                   </button>
                 ` : html`<span class="sh-xs sh-mono sh-muted">${hasManualBright ? "Manual" : "System"}</span>`}
